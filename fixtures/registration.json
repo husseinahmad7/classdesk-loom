@@ -1,0 +1,20 @@
+{
+  "doctype": "DocType",
+  "name": "ClassDesk Bridge Registration",
+  "module": "School",
+  "autoname": "autoincrement",
+  "title_field": "student_name",
+  "search_fields": "student_name, note",
+  "istable": 0,
+  "issingle": 0,
+  "is_submittable": 0,
+  "field_order": ["student_name", "note"],
+  "fields": [
+    {"fieldname": "student_name", "fieldtype": "Data", "label": "اسم الطالب / Student name", "in_list_view": 1},
+    {"fieldname": "note", "fieldtype": "Long Text", "label": "ملاحظة / Note", "in_list_view": 0}
+  ],
+  "permissions": [
+    {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1},
+    {"role": "All", "read": 1, "write": 0, "create": 0, "delete": 0}
+  ]
+}

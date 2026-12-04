@@ -1,0 +1,90 @@
+# ClassDesk Loom
+
+A Rust CLI to **check** whether a small Frappe-style DocType can be represented in Loom, then **convert** its schema when the mapping is explicit. A refused report explains what would be lost. The tool never reads or transfers application data, accounts, or role assignments.
+
+[Project page](https://husseinahmad7.github.io/classdesk-loom/) · [Verification](VERIFIED.md) · [Release notes](CHANGELOG.md) · [ClassDesk Cot](https://husseinahmad7.github.io/classdesk-cot/)
+
+## Quickstart
+
+Build with Rust 1.94. These commands require neither Frappe nor PostgreSQL.
+
+~~~bash
+cargo build --locked
+bridge=target/debug/classdesk-loom-bridge
+"$bridge" check fixtures/registration.json
+"$bridge" check fixtures/private-notes.json
+"$bridge" check fixtures/refused.json  # prints five diagnostics and exits 2
+
+mkdir -p demo/apps/school/doctypes
+"$bridge" convert --accept-demo-mappings fixtures/registration.json \
+  demo/apps/school/doctypes/registration.json
+~~~
+
+The check report is versioned JSON on standard output. The status is
+"convertible_with_demo_mappings" (exit 0) or "refused" (exit 2), and
+"wrote_files" is always false. Recognized schema and policy errors are
+reported together in input order. Malformed JSON, duplicate keys, invalid
+types, oversized input, and unknown keys stop at the parser or input check
+and produce one diagnostic. A report does not run Loom or certify parity.
+
+Conversion uses the same rules, always requires the mapping flag, and
+never overwrites existing output. The earlier
+`--accept-demo-mappings INPUT OUTPUT` invocation remains available; prefer the explicit "convert" command.
+
+## Verify with the real Rust server
+
+The [isolated test script](scripts/e2e.sh) builds the bridge, converts both
+accepted fixtures, and starts real Loom and a fresh local PostgreSQL
+cluster. It tests the REST endpoints, then stops its processes and deletes
+its temporary directory. It does not use an external database, even if
+DATABASE_URL is set in your shell.
+
+Prerequisites: Bash, curl, Git, Rust 1.94, Python 3, PostgreSQL 17
+server/client tools, and a regular user account. Set PGBIN to the PostgreSQL
+bin directory if pg_config is unavailable or points at a different version.
+Run with Loom and PostgreSQL confined to loopback. The pinned Loom version
+seeds a demo Administrator and enables signup. Never point this playground
+at real applications or records.
+
+From this repository's root:
+
+~~~bash
+python3 tests/test_cli.py target/debug/classdesk-loom-bridge
+
+loom_dir="$(mktemp -d)/loom"
+git clone https://github.com/shridarpatil/loom.git "$loom_dir"
+git -C "$loom_dir" checkout --detach 08d59c2af7a20b5c3bd80c33650f75b92a6face3
+(cd "$loom_dir" && cargo build --locked --bin loom_cli)
+./scripts/e2e.sh "$loom_dir" "$loom_dir/target/debug/loom_cli"
+~~~
+
+The converter workflow on GitHub builds the Rust CLI and runs its tests.
+The Loom/PostgreSQL check is a separately reproducible local test, not part
+of that hosted workflow. See [VERIFIED.md](VERIFIED.md) for exercised behavior
+and remaining limits.
+
+## What the bridge preserves
+
+| Feature | Boundary |
+| --- | --- |
+| Plain text fields | Data and Long Text only; bilingual labels, plain descriptions, and list visibility metadata. |
+| Ordering, title, and search | Optional field order must match the field array. Title and search must reference declared fields. This does not promise identical query semantics. |
+| ID generation | Explicit autoincrement only. The wire key changes from Frappe name to Loom id. It does not copy IDs or rewrite references. |
+| Demo permission profiles | Full System Manager CRUD maps to Loom Administrator. An explicit read-only All rule is optional. These are demo mappings, not equivalent platform roles. Users and membership are not copied. |
+| Out of scope | Required/unique/hidden/read-only fields, Select, Links, child tables, naming series, workflow/scripts, owner scope, other roles or grants, and raw Frappe exports with unrecognized metadata. |
+
+This works on curated JSON fixtures in the ClassDesk demo namespace. Do
+not remove a required rule or loosen a grant just to get a passing report.
+Create a separate fictional fixture or implement and test the missing
+behavior first. Known examples: on the pinned Loom build, the prior
+Student Registration fixture rejects a missing required name on create,
+but an administrator can clear it on edit or set an out-of-list Select
+value. The bridge refuses those rules instead of mapping only their labels.
+
+Upstream Loom is not bundled. [Loom's upstream license](https://github.com/shridarpatil/loom/blob/08d59c2af7a20b5c3bd80c33650f75b92a6face3/LICENSE)
+does not describe this repository. This prototype makes no claim of
+running existing Frappe apps, migrating ERPNext, or running safely in production.
+
+References: [Frappe naming](https://docs.frappe.io/framework/user/en/basics/doctypes/naming),
+[Frappe field types](https://docs.frappe.io/framework/user/en/basics/doctypes/fieldtypes),
+[Loom pinned CRUD source](https://github.com/shridarpatil/loom/blob/08d59c2af7a20b5c3bd80c33650f75b92a6face3/crates/loom_core/src/doctype/crud.rs).

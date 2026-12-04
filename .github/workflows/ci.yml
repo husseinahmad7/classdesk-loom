@@ -1,0 +1,19 @@
+name: Converter CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  converter:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt
+      - name: Format and compile
+        run: |
+          cargo +1.94.0 fmt --check
+          cargo +1.94.0 build --locked
+      - name: Exercise the Rust CLI
+        run: python3 tests/test_cli.py target/debug/classdesk-loom-bridge

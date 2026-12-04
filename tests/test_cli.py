@@ -1,0 +1,172 @@
+"""Exercise the built Rust CLI without PostgreSQL or third-party Python packages."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = str(Path(sys.argv.pop(1)).resolve())
+SAMPLE = json.loads((ROOT / "fixtures/registration.json").read_text(encoding="utf8"))
+
+
+class BridgeTests(unittest.TestCase):
+    def invoke(self, doc, *, accepted=True, preexisting=False):
+        with tempfile.TemporaryDirectory() as scratch:
+            source, out = Path(scratch, "input.json"), Path(scratch, "output.json")
+            source.write_text(doc if isinstance(doc, str) else json.dumps(doc), encoding="utf8")
+            if preexisting:
+                out.write_text("original", encoding="utf8")
+            flags = ["convert", "--accept-demo-mappings"] if accepted else ["convert"]
+            result = subprocess.run(
+                [BINARY, *flags, str(source), str(out)], capture_output=True, text=True, timeout=5
+            )
+            return result, out.read_text(encoding="utf8") if out.is_file() else None
+
+    def mutate(self, path, value):
+        doc = copy.deepcopy(SAMPLE)
+        target = doc
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        return doc
+
+    def reject(self, doc, diagnostic, **kwargs):
+        result, output = self.invoke(doc, **kwargs)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(diagnostic, result.stderr)
+        self.assertIsNone(output)
+
+    def report(self, fixture):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            result = subprocess.run(
+                [BINARY, "check", str(ROOT / "fixtures" / fixture)],
+                cwd=directory, capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(list(directory.iterdir()), [])
+            self.assertEqual(result.stderr, "")
+            report = json.loads(result.stdout)
+            self.assertEqual(report["report_version"], 1)
+            self.assertFalse(report["wrote_files"])
+            return result, report
+
+    def test_nonwriting_compatibility_report_accepts_two_fixtures(self):
+        for fixture in ("registration.json", "private-notes.json"):
+            with self.subTest(fixture=fixture):
+                result, report = self.report(fixture)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(report["status"], "convertible_with_demo_mappings")
+                self.assertEqual(report["diagnostics"], [])
+                self.assertEqual(len(report["mappings"]), 2)
+
+    def test_nonwriting_report_lists_all_recognized_refusals_deterministically(self):
+        result, report = self.report("refused.json")
+        repeat, _ = self.report("refused.json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, repeat.stdout)
+        self.assertEqual(report["status"], "refused")
+        self.assertEqual([msg.split(":")[0] for msg in report["diagnostics"]], [
+            "autoname", "fields.student_name.reqd", "fields.status.options",
+            "fields.status.fieldtype", "permissions[1].if_owner",
+        ])
+
+    def test_refused_conversion_emits_no_schema(self):
+        fixture = json.loads((ROOT / "fixtures/refused.json").read_text(encoding="utf8"))
+        self.reject(fixture, "permissions[1].if_owner")
+
+    def test_administrator_only_fixture_does_not_create_all_grant(self):
+        fixture = json.loads((ROOT / "fixtures/private-notes.json").read_text(encoding="utf8"))
+        result, output = self.invoke(fixture)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([p["role"] for p in json.loads(output)["permissions"]], ["Administrator"])
+
+    def test_help_and_version(self):
+        for flag, fragment in [("--help", "check INPUT.json"), ("--version", "0.2.0")]:
+            result = subprocess.run([BINARY, flag], capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn(fragment, result.stdout)
+
+    def test_converts_synthetic_metadata(self):
+        result, output = self.invoke(SAMPLE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("name → Loom id", result.stderr)
+        self.assertIn("System Manager → Administrator", result.stderr)
+        meta = json.loads(output)
+        self.assertEqual(meta["naming_rule"], "autoincrement")
+        self.assertEqual(meta["search_fields"], ["student_name", "note"])
+        self.assertEqual(meta["title_field"], "student_name")
+        self.assertEqual(meta["fields"], [
+            {"fieldname": "student_name", "fieldtype": "Data",
+             "label": "اسم الطالب / Student name", "in_list_view": True},
+            {"fieldname": "note", "fieldtype": "LongText",
+             "label": "ملاحظة / Note", "in_list_view": False},
+        ])
+        self.assertEqual(meta["permissions"], [
+            {"role": "Administrator", "read": True, "write": True, "create": True, "delete": True},
+            {"role": "All", "read": True, "write": False, "create": False, "delete": False},
+        ])
+
+    def test_explicit_mapping_acknowledgment(self):
+        self.reject(SAMPLE, "Usage:", accepted=False)
+
+    def test_output_never_overwrites(self):
+        result, output = self.invoke(SAMPLE, preexisting=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(output, "original")
+
+    def test_rejects_unmapped_naming_and_modes(self):
+        for path, value, message in [
+            (["name"], "User", "demo namespace"),
+            (["autoname"], "naming_series:", "other naming rules"),
+            (["istable"], 1, "DocType mode"),
+            (["is_submittable"], True, "DocType mode"),
+        ]:
+            with self.subTest(path=path):
+                self.reject(self.mutate(path, value), message)
+
+    def test_rejects_discarding_rules(self):
+        for key, value in [("reqd", 1), ("unique", 1), ("read_only", 1),
+                           ("hidden", 1), ("default", "Student"), ("depends_on", "eval:doc.note"),
+                           ("options", "Email"), ("permlevel", 1), ("in_list_view", 2)]:
+            with self.subTest(key=key):
+                self.reject(self.mutate(["fields", 0, key], value), key if key != "permlevel" else "field permissions")
+
+    def test_rejects_unmapped_field_types(self):
+        for kind in ("Select", "Link", "Table", "Currency"):
+            with self.subTest(kind=kind):
+                self.reject(self.mutate(["fields", 0, "fieldtype"], kind), kind)
+
+    def test_rejects_permissions_changes(self):
+        for path, value, why in [
+            (["permissions"], [], "System Manager"),
+            (["permissions", 1, "write"], 1, "grants"),
+            (["permissions", 1, "if_owner"], 1, "owner scope"),
+            (["permissions", 1, "role"], "Guest", "unsupported role"),
+            (["permissions", 1, "export"], 1, "unknown field"),
+        ]:
+            with self.subTest(path=path):
+                self.reject(self.mutate(path, value), why)
+
+    def test_rejects_invalid_identifiers_or_references(self):
+        for path, value, why in [
+            (["fields", 1, "fieldname"], "id", "reserved"),
+            (["fields", 1, "fieldname"], "student_name", "duplicate"),
+            (["fields", 1, "fieldname"], 'x"bad', "invalid"),
+            (["title_field"], "name", "declared field"),
+            (["search_fields"], "name", "declared field"),
+            (["field_order"], ["note", "student_name"], "field_order"),
+        ]:
+            with self.subTest(path=path):
+                self.reject(self.mutate(path, value), why)
+
+    def test_rejects_duplicate_keys_invalid_json_and_oversize(self):
+        self.reject(json.dumps(SAMPLE).replace('"permissions":', '"permissions":[],"permissions":'), "duplicate field")
+        self.reject("{", "malformed")
+        self.reject(" " * 65_537, "exceeds 64 KiB")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

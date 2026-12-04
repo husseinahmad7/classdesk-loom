@@ -1,0 +1,15 @@
+{
+  "doctype": "DocType",
+  "name": "ClassDesk Private Notes",
+  "module": "School",
+  "autoname": "autoincrement",
+  "title_field": "title",
+  "search_fields": "body",
+  "fields": [
+    {"fieldname": "title", "fieldtype": "Data", "label": "العنوان / Title", "in_list_view": true},
+    {"fieldname": "body", "fieldtype": "Long Text", "label": "الملاحظة / Note", "description": "Synthetic example only"}
+  ],
+  "permissions": [
+    {"role": "System Manager", "read": true, "write": true, "create": true, "delete": true}
+  ]
+}
