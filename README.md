@@ -13,11 +13,17 @@ cargo build --locked
 bridge=target/debug/classdesk-loom-bridge
 "$bridge" check fixtures/registration.json
 "$bridge" check fixtures/private-notes.json
-"$bridge" check fixtures/refused.json  # prints five diagnostics and exits 2
+# This example must be refused. Expect five diagnostics and exit 2.
+status=0
+"$bridge" check fixtures/refused.json || status=$?
+test "$status" -eq 2 || { echo "Expected exit 2, got $status" >&2; exit 1; }
 
-mkdir -p demo/apps/school/doctypes
+# Use a fresh directory so re-running this quickstart doesn't overwrite a file.
+demo="$(mktemp -d)"
+mkdir -p "$demo/apps/school/doctypes"
 "$bridge" convert --accept-demo-mappings fixtures/registration.json \
-  demo/apps/school/doctypes/registration.json
+  "$demo/apps/school/doctypes/registration.json"
+printf 'Converted schema: %s\n' "$demo/apps/school/doctypes/registration.json"
 ~~~
 
 The check report is versioned JSON on standard output. The status is
@@ -88,3 +94,5 @@ running existing Frappe apps, migrating ERPNext, or running safely in production
 References: [Frappe naming](https://docs.frappe.io/framework/user/en/basics/doctypes/naming),
 [Frappe field types](https://docs.frappe.io/framework/user/en/basics/doctypes/fieldtypes),
 [Loom pinned CRUD source](https://github.com/shridarpatil/loom/blob/08d59c2af7a20b5c3bd80c33650f75b92a6face3/crates/loom_core/src/doctype/crud.rs).
+
+Compare both tools in the [ClassDesk bridge guide](BRIDGES.md).
