@@ -31,10 +31,14 @@ admin = getpass.getpass("Local Administrator password: ")
 login = call("/api/auth/login", "POST", {"email": "Administrator", "password": admin})
 if "Administrator" not in login["roles"]:
     raise SystemExit("The local account does not have the Administrator role.")
-for field in ("clerk", "reviewer"):
+assignments = (
+    (("requester-a", "requester"), ("requester-b", "requester"), ("agent", "agent"))
+    if config.get("profile") == "helpdesk" else (("clerk", "clerk"), ("reviewer", "reviewer"))
+)
+for key, field in assignments:
     role = config[field]
     call("/api/resource/Role/" + quote(role, safe=""))
-    email = f"{field}-{secrets.token_hex(4)}@example.test"
+    email = f"{key}-{secrets.token_hex(4)}@example.test"
     password = secrets.token_urlsafe(20)
     call("/api/auth/signup", "POST", {"email": email, "password": password})
     call("/api/resource/User/" + quote(email, safe=""), "PUT", {"roles_json": [role]})

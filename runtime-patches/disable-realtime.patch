@@ -1,0 +1,21 @@
+--- a/crates/loom_api/src/server.rs
++++ b/crates/loom_api/src/server.rs
+@@ -137,10 +137,14 @@
+     let uploads_dir = std::path::Path::new("sites/uploads");
+     let upload_service = Router::new().nest_service("/uploads", ServeDir::new(uploads_dir));
+
+-    let api = public
+-        .merge(protected)
+-        .merge(ws_routes)
+-        .merge(upload_service);
++    let api = public.merge(protected).merge(upload_service);
++    // Opt-in loopback profile: the help desk does not use realtime, and
++    // unauthenticated broadcasts must never carry its document events.
++    let api = if std::env::var("CLASSDESK_DISABLE_REALTIME").as_deref() == Ok("1") {
++        api.route("/ws", get(|| async { axum::http::StatusCode::NOT_FOUND }))
++    } else {
++        api.merge(ws_routes)
++    };
+
+     // If a frontend directory is provided, serve static assets from it
+     // and fall back to index.html for SPA routes

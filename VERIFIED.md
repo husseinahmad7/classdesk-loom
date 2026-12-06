@@ -61,3 +61,22 @@ Loom is pinned to 08d59c2af7a20b5c3bd80c33650f75b92a6face3.
 - The app and test data were disposable. No custom schema upgrades,
   multi-tenant permissions, production exposure or Frappe/ERPNext parity
   were verified.
+
+## Second native app: Help Desk v1 → v2 (December 6)
+
+- Locked Rust build, formatting and 18 CLI tests passed. Separate tests
+  verify the two versioned scaffolds and fail-closed checks for local changes.
+- Pinned Loom and PostgreSQL 17.12 ran on loopback in disposable databases.
+  Requesters A/B could create and list only their own tickets through the
+  role-checked app method. Other accounts and caller-selected filters were
+  denied. Native listing/detail/write/transition and activity routes checked
+  for requesters did not reveal another user's ticket. The agent could read
+  and resolve/archive tickets; anonymous realtime was disabled.
+- Loom's native migration added a nullable v2 category to the same table
+  (unchanged OID, two existing rows). Both old IDs, owners, states, mixed-script
+  text, and credentials/roles survived. A fresh v2 database had the identical
+  column contract. Omitted and assigned categories both worked.
+- The fresh and upgraded UIs passed at 360 pixels in Chromium, including separate
+  requester queues, new categorized tickets, agent resolution and state after
+  reload. These are synthetic loopback tests, not production hardening or a
+  complete audit of upstream Loom.

@@ -51,6 +51,38 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(list(folder.iterdir()), [marker])
             self.assertEqual(marker.read_text(), "unchanged")
 
+    def test_helpdesk_versions_are_distinct_and_requesters_have_no_generic_read(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            for version in ("v1", "v2"):
+                project = Path(scratch, version)
+                result = subprocess.run([BINARY, "app", "helpdesk", version, project],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                app = project / "apps/classdesk_helpdesk"
+                config = json.loads((app / "desk/config.json").read_text())
+                schema = json.loads((app / "doctypes/classdesk_help_desk_ticket.json").read_text())
+                self.assertEqual(config["version"], version)
+                self.assertEqual(config["category"], version == "v2")
+                fields = [f for f in schema["fields"] if f["fieldname"] == "category"]
+                self.assertEqual(len(fields), int(version == "v2"))
+                if fields:
+                    self.assertFalse(fields[0].get("reqd", False))
+                requester = next(p for p in schema["permissions"] if p["role"] == config["requester"])
+                self.assertEqual(requester, {"role":config["requester"], "create":True})
+                self.assertEqual({p["allowed"] for p in schema["workflow"]["transitions"]}, {config["agent"]})
+
+    def test_helpdesk_upgrade_refuses_modified_sources(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            project = Path(scratch, "active")
+            subprocess.run([BINARY, "app", "helpdesk", "v1", project], check=True, capture_output=True, timeout=5)
+            path = project / "apps/classdesk_helpdesk/desk/config.json"
+            path.write_text("local change")
+            result = subprocess.run([sys.executable, ROOT / "scripts/upgrade-helpdesk.py", BINARY, project],
+                                    capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("no files changed", result.stderr)
+            self.assertEqual(path.read_text(), "local change")
+
     def invoke(self, doc, *, accepted=True, preexisting=False):
         with tempfile.TemporaryDirectory() as scratch:
             source, out = Path(scratch, "input.json"), Path(scratch, "output.json")

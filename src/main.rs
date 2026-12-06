@@ -1,4 +1,5 @@
 mod app;
+mod helpdesk;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -428,6 +429,7 @@ const USAGE: &str = "Usage:
   classdesk-loom-bridge check INPUT.json
   classdesk-loom-bridge convert --accept-demo-mappings INPUT.json NEW_OUTPUT.json
   classdesk-loom-bridge app new SLUG NEW_PROJECT_DIRECTORY
+  classdesk-loom-bridge app helpdesk v1|v2 NEW_PROJECT_DIRECTORY
 
 check prints a JSON compatibility report without writing any files.
 convert refuses unsupported metadata and never overwrites an existing file.";
@@ -438,6 +440,12 @@ fn run() -> Result<i32> {
         [flag] if flag == "--help" || flag == "-h" => println!("{USAGE}"),
         [flag] if flag == "--version" || flag == "-V" => {
             println!("classdesk-loom-bridge {}", env!("CARGO_PKG_VERSION"))
+        }
+        [group, command, version, destination] if group == "app" && command == "helpdesk" => {
+            helpdesk::scaffold(
+                version.to_str().ok_or("version is not UTF-8")?,
+                &PathBuf::from(destination),
+            )?;
         }
         [group, command, slug, destination] if group == "app" && command == "new" => {
             app::scaffold(

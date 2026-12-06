@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClassDesk Help Desk</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body><main><p class="eyebrow">CLASSDESK · LOOM</p><h1>Help Desk</h1>
+<p>Send a support ticket and track it from your own queue.</p><p id="feedback" role="status" aria-live="polite"></p>
+<form id="login" hidden><h2>Sign in</h2>
+<label>Email or username<input name="email" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>
+<section id="desk" hidden>
+<div class="bar"><p id="identity"></p><button id="logout">Sign out</button></div>
+<form id="create" hidden><h2>New ticket</h2>
+<label>Subject<input name="subject" dir="auto" maxlength="140" required></label>
+<label>Details<textarea name="details" dir="auto" rows="4" maxlength="5000" required></textarea></label>
+<label id="category" hidden>Category (optional)<select name="category"><option value="">Choose later</option><option>Access</option><option>Billing</option><option>Other</option></select></label>
+<button>Open ticket</button></form>
+<section id="queue" hidden><div class="bar"><h2 id="queue-title">Tickets</h2><button id="refresh">Refresh</button></div><ul id="records"></ul></section>
+</section></main></body></html>

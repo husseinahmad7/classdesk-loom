@@ -20,6 +20,15 @@ or cancels them, and unrelated users cannot read the queue.
 [real runtime test](scripts/e2e_app.sh) uses a disposable PostgreSQL database
 and verifies that saved requests survive a server restart.
 
+## Help Desk: ownership and schema upgrade
+
+A second native app demonstrates requester-specific ticket queues, an agent
+workflow, bilingual ticket text and an additive v1-to-v2 optional category.
+The private queue is checked on the server, not hidden by the browser.
+
+[Run the real Loom/PostgreSQL proof](HELP-DESK.md), including fresh and upgraded
+v2 databases. Both examples remain loopback-only synthetic demos.
+
 ## Frappe-style importer quickstart
 
 Build with Rust 1.94. These commands require neither Frappe nor PostgreSQL.
