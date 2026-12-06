@@ -13,6 +13,44 @@ SAMPLE = json.loads((ROOT / "fixtures/registration.json").read_text(encoding="ut
 
 
 class BridgeTests(unittest.TestCase):
+    def test_app_scaffold_supports_multiple_names_and_isolated_native_roles(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            for slug, title in (("equipment_booking", "Equipment Booking"), ("study_room", "Study Room")):
+                project = Path(scratch, slug)
+                result = subprocess.run([BINARY, "app", "new", slug, project],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                app = project / "apps" / slug
+                expected = {"loom_app.toml", "fixtures/role.json", f"doctypes/{slug}_request.json",
+                            f"doctypes/{slug}_request.rhai", "desk/config.json", "desk/index.html",
+                            "desk/style.css", "desk/app.js"}
+                self.assertEqual({str(p.relative_to(app)) for p in app.rglob("*") if p.is_file()}, expected)
+                config = json.loads((app / "desk/config.json").read_text())
+                meta = json.loads((app / f"doctypes/{slug}_request.json").read_text())
+                clerk, reviewer = config["clerk"], config["reviewer"]
+                self.assertEqual(config["title"], title)
+                self.assertEqual(meta["name"], config["request"])
+                self.assertEqual([p["role"] for p in meta["permissions"]], [clerk, reviewer])
+                self.assertEqual({t["allowed"] for t in meta["workflow"]["transitions"]}, {reviewer})
+                self.assertEqual({r["role_name"] for r in json.loads((app / "fixtures/role.json").read_text())},
+                                 {clerk, reviewer})
+
+    def test_app_scaffold_refuses_existing_destinations_and_invalid_slug(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            marker = folder / "keep"
+            marker.write_text("unchanged")
+            target = folder / "fresh"
+            for slug in ("../other", "Upper", "bad__slug", "a" * 25):
+                result = subprocess.run([BINARY, "app", "new", slug, target], capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(target.exists())
+            for existing in (folder, marker):
+                result = subprocess.run([BINARY, "app", "new", "valid", existing], capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2)
+            self.assertEqual(list(folder.iterdir()), [marker])
+            self.assertEqual(marker.read_text(), "unchanged")
+
     def invoke(self, doc, *, accepted=True, preexisting=False):
         with tempfile.TemporaryDirectory() as scratch:
             source, out = Path(scratch, "input.json"), Path(scratch, "output.json")
@@ -84,7 +122,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual([p["role"] for p in json.loads(output)["permissions"]], ["Administrator"])
 
     def test_help_and_version(self):
-        for flag, fragment in [("--help", "check INPUT.json"), ("--version", "0.2.0")]:
+        for flag, fragment in [("--help", "check INPUT.json"), ("--version", "0.3.0")]:
             result = subprocess.run([BINARY, flag], capture_output=True, text=True, timeout=5)
             self.assertEqual(result.returncode, 0)
             self.assertIn(fragment, result.stdout)

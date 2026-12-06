@@ -39,3 +39,25 @@ Loom is pinned to 08d59c2af7a20b5c3bd80c33650f75b92a6face3.
   Loom browser form, a live Frappe system, existing-database upgrades and
   production deployment were not exercised. The converter CI workflow is
   provided separately from the local runtime test.
+
+## Native app generation (v0.3.0, December 6)
+
+- Rust 1.94.0, Python 3.12, PostgreSQL 17.12 and the same pinned upstream Loom.
+  The locked build, format check and **16 CLI tests** passed; the two new
+  tests cover separate per-app metadata/roles and refusal of existing
+  destinations or invalid names.
+- The generated Equipment Booking app installed with native Loom migrations
+  and two role fixtures. Its deployed loopback desk served real assets and
+  app config. Anonymous visitors and an unrelated authenticated account
+  could not read the queue. The clerk could create but not approve, edit or
+  cancel, and a reviewer could approve/cancel but not create or delete.
+  The app rejected whitespace-only subjects.
+- A synthetic bilingual record remained Approved after stopping and
+  restarting Loom against the same PostgreSQL cluster. A reviewer then
+  cancelled it, and further approval was refused.
+- Real headless Chromium 143 at 360 CSS pixels: clerk sign-in and request
+  creation, reviewer sign-in and approval/cancellation, then reload with
+  the state intact. Auth was exercised through the regular app entry point.
+- The app and test data were disposable. No custom schema upgrades,
+  multi-tenant permissions, production exposure or Frappe/ERPNext parity
+  were verified.

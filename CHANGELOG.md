@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.3.0
+
+- Scaffold namespaced native Loom apps with a working browser request desk,
+  role fixtures, a draft hook, and approval/cancellation metadata.
+- Install and serve against a pinned Loom runtime on a disposable local
+  PostgreSQL database. Exercise persisted workflow and authorization.
+- Keep the conservative Frappe-style importer intact.
+
 ## 0.2.0
 
 - Added a read-only, versioned JSON compatibility report. Refused parsed

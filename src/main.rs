@@ -1,3 +1,5 @@
+mod app;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -425,6 +427,7 @@ fn write_schema(input: &Path, output: &Path) -> Result<()> {
 const USAGE: &str = "Usage:
   classdesk-loom-bridge check INPUT.json
   classdesk-loom-bridge convert --accept-demo-mappings INPUT.json NEW_OUTPUT.json
+  classdesk-loom-bridge app new SLUG NEW_PROJECT_DIRECTORY
 
 check prints a JSON compatibility report without writing any files.
 convert refuses unsupported metadata and never overwrites an existing file.";
@@ -435,6 +438,12 @@ fn run() -> Result<i32> {
         [flag] if flag == "--help" || flag == "-h" => println!("{USAGE}"),
         [flag] if flag == "--version" || flag == "-V" => {
             println!("classdesk-loom-bridge {}", env!("CARGO_PKG_VERSION"))
+        }
+        [group, command, slug, destination] if group == "app" && command == "new" => {
+            app::scaffold(
+                slug.to_str().ok_or("app slug is not UTF-8")?,
+                &PathBuf::from(destination),
+            )?;
         }
         [mode, input] if mode == "check" => return Ok(report(&PathBuf::from(input))),
         [mode, flag, input, output] if mode == "convert" && flag == "--accept-demo-mappings" => {
@@ -453,7 +462,7 @@ fn main() {
         Ok(0) => {}
         Ok(code) => std::process::exit(code),
         Err(error) => {
-            eprintln!("Not converted: {error}");
+            eprintln!("Error: {error}");
             std::process::exit(2);
         }
     }

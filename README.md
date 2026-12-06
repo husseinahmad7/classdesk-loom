@@ -1,10 +1,26 @@
 # ClassDesk Loom
 
-A Rust CLI to **check** whether a small Frappe-style DocType can be represented in Loom, then **convert** its schema when the mapping is explicit. A refused report explains what would be lost. The tool never reads or transfers application data, accounts, or role assignments.
+A Rust app starter for building metadata-driven business apps on Loom and PostgreSQL. Generate a working request desk with sign-in, document roles, and an approval workflow. The original conservative Frappe-style schema checker and converter remain available separately; they do not transfer application records, accounts, or role assignments.
 
 [Project page](https://husseinahmad7.github.io/classdesk-loom/) · [Verification](VERIFIED.md) · [Release notes](CHANGELOG.md) · [ClassDesk Cot](https://husseinahmad7.github.io/classdesk-cot/)
 
-## Quickstart
+## Build a native Loom app
+
+```sh
+cargo build --locked
+./target/debug/classdesk-loom-bridge app new equipment_booking ./equipment-project
+```
+
+The scaffold is a working Equipment Booking app rather than an imported
+Frappe fixture. It ships a browser desk, native DocType, two role fixtures,
+and a server-side draft hook. A clerk creates requests, a reviewer approves
+or cancels them, and unrelated users cannot read the queue.
+
+[See how to install, run and extend the app](APP-DEVELOPMENT.md). The
+[real runtime test](scripts/e2e_app.sh) uses a disposable PostgreSQL database
+and verifies that saved requests survive a server restart.
+
+## Frappe-style importer quickstart
 
 Build with Rust 1.94. These commands require neither Frappe nor PostgreSQL.
 

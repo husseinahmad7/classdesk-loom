@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A Rust compatibility checker and schema bridge for a small Frappe DocType subset. See what converts, what is refused, and why.">
+  <meta name="description" content="A Rust app starter for metadata-driven apps with Loom and PostgreSQL, plus a conservative Frappe-style schema bridge.">
   <meta name="color-scheme" content="dark">
-  <title>ClassDesk Loom · Frappe-to-Loom schema bridge</title>
+  <title>ClassDesk Loom · Metadata-driven Rust applications</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="shell top">
     <a class="brand" href="./"><span aria-hidden="true">CL</span> ClassDesk Loom</a>
     <nav aria-label="Main navigation">
-      <a href="#quickstart">Quickstart</a>
+      <a href="#build">Build an app</a>
       <a href="#compatibility">Compatibility</a>
       <a href="https://github.com/husseinahmad7/classdesk-loom">GitHub ↗</a>
     </nav>
@@ -20,11 +20,11 @@
   <main>
     <section class="hero shell" aria-labelledby="title">
       <div>
-        <p class="eyebrow">RUST CLI <span>·</span> v0.2.0</p>
-        <h1 id="title">Bring a small Frappe schema into <em>Loom.</em></h1>
-        <p class="lede">Check a DocType before converting it. ClassDesk Loom explains which rules it cannot preserve instead of quietly dropping them.</p>
+        <p class="eyebrow">RUST APP STARTER <span>·</span> v0.3.0</p>
+        <h1 id="title">Build a business app on <em>Loom.</em></h1>
+        <p class="lede">Generate a request desk with sign-in, document roles, native approval transitions and PostgreSQL persistence. Keep the Frappe-style schema importer as a separate, cautious tool.</p>
         <div class="actions">
-          <a class="primary" href="#quickstart">Try the fixture</a>
+          <a class="primary" href="#build">Build the sample app</a>
           <a class="secondary" href="#evidence">See what passed</a>
         </div>
       </div>
@@ -44,14 +44,28 @@ wrote_files     false
       </figure>
     </section>
 
-    <section class="shell flow" aria-label="How it works">
+    <section class="shell pane" id="build">
+      <p class="eyebrow">NATIVE LOOM APP</p>
+      <h2>From project name to working request desk.</h2>
+      <p>The starter generates the app manifest, DocType, role fixtures, draft hook and browser interface. Run it on pinned Loom and a disposable PostgreSQL database.</p>
+      <pre class="code" tabindex="0" aria-label="Generate Equipment Booking"><code>cargo build --locked
+target/debug/classdesk-loom-bridge app new equipment_booking ./equipment-project</code></pre>
+      <div class="bounds">
+        <article><h3>Clerk</h3><p>Creates drafts and reads the application queue.</p></article>
+        <article><h3>Reviewer</h3><p>Approves a draft or cancels an approved request.</p></article>
+        <article><h3>Guest or unrelated user</h3><p>Has no access to the request queue.</p></article>
+      </div>
+      <p><a href="https://github.com/husseinahmad7/classdesk-loom/blob/main/APP-DEVELOPMENT.md">Install, run, and extend the app ↗</a></p>
+    </section>
+
+    <section class="shell flow" aria-label="How the optional schema bridge works">
       <article><span>01 / INSPECT</span><h2>Check first</h2><p>Get a deterministic JSON report without creating or modifying files. Recognized rule gaps are listed together.</p></article>
       <article><span>02 / CONVERT</span><h2>Accept the mappings</h2><p>Opt in to the demo’s ID and administrator mappings. Refused inputs produce no schema; existing outputs are never overwritten.</p></article>
       <article><span>03 / EXERCISE</span><h2>Run on Loom</h2><p>Load the generated schema into a disposable PostgreSQL database through Loom’s actual server.</p></article>
     </section>
 
     <section class="shell pane" id="quickstart">
-      <p class="eyebrow">QUICKSTART</p>
+      <p class="eyebrow">OPTIONAL IMPORTER QUICKSTART</p>
       <h2>One accepted example, one clear refusal.</h2>
       <p>Clone the repo and use Rust 1.94. Both examples use fictional metadata and run without Frappe, PostgreSQL or a live account.</p>
       <pre class="code" tabindex="0" aria-label="Quickstart commands"><code>git clone https://github.com/husseinahmad7/classdesk-loom.git
@@ -59,7 +73,7 @@ cd classdesk-loom
 cargo build --locked
 target/debug/classdesk-loom-bridge check fixtures/registration.json
 target/debug/classdesk-loom-bridge check fixtures/refused.json  # exits 2</code></pre>
-      <p><a href="https://github.com/husseinahmad7/classdesk-loom#quickstart">Convert the accepted fixture and run the isolated end-to-end check ↗</a></p>
+      <p><a href="https://github.com/husseinahmad7/classdesk-loom#frappe-style-importer-quickstart">Convert the accepted fixture and run the isolated end-to-end check ↗</a></p>
     </section>
 
     <section class="shell pane" id="compatibility">
@@ -70,12 +84,13 @@ target/debug/classdesk-loom-bridge check fixtures/refused.json  # exits 2</code>
         <article><h3>Requires acknowledgment</h3><p>Frappe <code>name</code> becomes Loom <code>id</code>. The demo’s System Manager grant maps to the Loom Administrator, not to existing accounts.</p></article>
         <article><h3>Refused</h3><p>Required and unique fields, Select, links, child tables, naming series, workflows, owner rules and unrecognized metadata.</p></article>
       </div>
-      <p class="note">This is a schema-only prototype for curated fixtures, not an importer for ERPNext, raw Frappe exports, or live records.</p>
+      <p class="note">The importer covers curated schema fixtures only, not ERPNext, arbitrary Frappe exports or live records. The native app above is built directly on Loom.</p>
     </section>
 
     <section class="shell pane" id="evidence">
       <p class="eyebrow">VERIFICATION</p>
-      <h2>Two schemas, tested against Loom.</h2>
+      <h2>An app workflow and two imported schemas.</h2>
+      <p>Equipment Booking: role boundaries and Draft → Approved → Cancelled persisted across a restart of the actual Loom server.</p>
       <div class="bounds evidence">
         <article><h3>Student registration</h3><p>A mixed Arabic/English name and multiline note round-tripped, search worked, and a reader could view but not create, edit or delete.</p></article>
         <article><h3>Private notes</h3><p>The administrator could add and read a note. A normal signed-in user could neither list nor read the protected records.</p></article>

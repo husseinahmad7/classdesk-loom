@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Install and run the scaffolded Equipment Booking app in a disposable local cluster.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ $# != 2 ]]; then
+    printf 'Usage: %s LOOM_CHECKOUT ABSOLUTE_LOOM_CLI\n' "$0" >&2
+    exit 2
+fi
+upstream="$(cd "$1" && pwd)"
+loom_cli="$2"
+pin=08d59c2af7a20b5c3bd80c33650f75b92a6face3
+if [[ ! -x "$loom_cli" ]] || [[ "$(git -C "$upstream" rev-parse HEAD)" != "$pin" ]]; then
+    printf 'Use a built Loom CLI from the documented pinned checkout.\n' >&2
+    exit 2
+fi
+if [[ "$(id -u)" == 0 ]]; then
+    printf 'Run as a regular user. PostgreSQL cannot be started as root.\n' >&2
+    exit 2
+fi
+pgbin="${PGBIN:-$(pg_config --bindir)}"
+pg_share=()
+if [[ -n "${PGSHARE:-}" ]]; then
+    pg_share=(-L "$PGSHARE")
+fi
+
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/classdesk-loom.XXXXXX")"
+loom_pid=''
+cleanup() {
+    if [[ -n "$loom_pid" ]]; then
+        kill "$loom_pid" 2>/dev/null || true
+        wait "$loom_pid" 2>/dev/null || true
+    fi
+    "$pgbin/pg_ctl" -D "$tmp/db" -m fast -w stop >/dev/null 2>&1 || true
+    rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+read -r pg_port loom_port < <(python3 - <<'PY'
+import socket
+with socket.socket() as a, socket.socket() as b:
+    a.bind(("127.0.0.1", 0))
+    b.bind(("127.0.0.1", 0))
+    print(a.getsockname()[1], b.getsockname()[1])
+PY
+)
+
+export PGPASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+"$pgbin/initdb" -D "$tmp/db" "${pg_share[@]}" --username=classdesk_demo --encoding=UTF8 --no-locale \
+    --auth-local=scram-sha-256 --auth-host=scram-sha-256 --pwfile=<(printf '%s\n' "$PGPASSWORD") > "$tmp/init.log"
+"$pgbin/pg_ctl" -D "$tmp/db" -l "$tmp/postgres.log" \
+    -o "-h 127.0.0.1 -p $pg_port -c unix_socket_directories=''" -w start
+"$pgbin/createdb" -h 127.0.0.1 -p "$pg_port" -U classdesk_demo classdesk_demo
+
+
+cargo build --locked --manifest-path "$root/Cargo.toml" --target-dir "$tmp/build"
+bridge="$tmp/build/debug/classdesk-loom-bridge"
+"$bridge" app new equipment_booking "$tmp/equipment"
+export DATABASE_URL="postgresql://classdesk_demo:$PGPASSWORD@127.0.0.1:$pg_port/classdesk_demo"
+export CLASSDESK_LOCAL_DEMO=yes CLASSDESK_PORT="$loom_port"
+"$root/scripts/app-runtime.sh" install "$tmp/equipment" equipment_booking "$upstream" "$loom_cli"
+base="http://127.0.0.1:$loom_port"
+start_loom() {
+    "$root/scripts/app-runtime.sh" serve "$tmp/equipment" equipment_booking "$upstream" "$loom_cli" >>"$tmp/loom.log" 2>&1 &
+    loom_pid=$!
+    for _ in {1..80}; do
+        if curl --noproxy '*' -fs --max-time 1 "$base/api/health" >/dev/null; then return; fi
+        if ! kill -0 "$loom_pid" 2>/dev/null; then break; fi
+        sleep .2
+    done
+    tail -60 "$tmp/loom.log" >&2
+    return 1
+}
+start_loom
+python3 "$root/tests/smoke_app.py" "$base" create "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
+kill "$loom_pid"
+wait "$loom_pid" 2>/dev/null || true
+loom_pid=''
+start_loom
+python3 "$root/tests/smoke_app.py" "$base" restart "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
+if [[ "${CLASSDESK_BROWSER_TEST:-}" == yes ]]; then
+    python3 "$root/tests/browser_app.py" "$base" "$tmp/test-state"
+fi
