@@ -80,3 +80,17 @@ Loom is pinned to 08d59c2af7a20b5c3bd80c33650f75b92a6face3.
   requester queues, new categorized tickets, agent resolution and state after
   reload. These are synthetic loopback tests, not production hardening or a
   complete audit of upstream Loom.
+
+## Optional closed local auth (December 6)
+
+- Built the pinned Loom runtime with the auth patch. In disposable PostgreSQL
+  17.12, the unset profile kept normal demo admin login and signup.
+- In closed mode, signup returned HTTP 404 and the demo password returned
+  401. The verifier-backed local administrator signed in before and after
+  restart. No real account or shared database was used.
+- Startup refused missing, broad-permission, symlinked, malformed and
+  demo-password verifiers, plus disagreements with either the legacy or
+  DocType administrator. No refused startup served the health endpoint.
+- A pseudo-terminal check confirmed the helper writes a mode-0600 verifier,
+  not the generated plaintext password, to disk. No production or broader
+  authentication claim is made.

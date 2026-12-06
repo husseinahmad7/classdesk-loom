@@ -1,0 +1,123 @@
+--- a/crates/loom_api/src/server.rs
++++ b/crates/loom_api/src/server.rs
+@@ -42,11 +42,19 @@
+     });
+
+     // Auth routes — public, no auth middleware
++    let signup = if std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() == Ok("closed") {
++        Router::new().route(
++            "/api/auth/signup",
++            post(|| async { axum::http::StatusCode::NOT_FOUND }),
++        )
++    } else {
++        Router::new().route("/api/auth/signup", post(routes::auth::signup))
++    };
+     let public = Router::new()
++        .merge(signup)
+         .route("/api/health", get(health_check))
+         .route("/api/auth/login", post(routes::auth::login))
+         .route("/api/auth/logout", post(routes::auth::logout))
+-        .route("/api/auth/signup", post(routes::auth::signup))
+         // Theme config is public (read-only)
+         .route("/api/config/theme", get(config::get_theme))
+         .layer(TraceLayer::new_for_http())
+--- a/crates/loom_core/src/db/migrate.rs
++++ b/crates/loom_core/src/db/migrate.rs
+@@ -17,9 +17,31 @@
+     hash_password(password) == stored_hash
+ }
+
++/// Closed loopback mode requires a pre-generated verifier; it is not password rotation.
++fn classdesk_admin_verifier() -> LoomResult<Option<String>> {
++    if std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() != Ok("closed") {
++        return Ok(None);
++    }
++    use std::os::unix::fs::PermissionsExt;
++    let fail = || LoomError::Validation("Closed local auth requires a private non-demo admin verifier".to_string());
++    let path = std::env::var_os("CLASSDESK_ADMIN_VERIFIER_FILE").ok_or_else(fail)?;
++    let meta = std::fs::symlink_metadata(&path).map_err(|_| fail())?;
++    if !meta.is_file() || meta.permissions().mode() & 0o777 != 0o600 || meta.len() > 65 {
++        return Err(fail());
++    }
++    let content = std::fs::read_to_string(path).map_err(|_| fail())?;
++    let digest = content.strip_suffix('\n').unwrap_or(&content);
++    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
++        || digest == hash_password("admin") {
++        return Err(fail());
++    }
++    Ok(Some(digest.to_owned()))
++}
++
+ /// Create system tables required by the framework.
+ /// These are internal tables prefixed with `__`.
+ pub async fn migrate_system_tables(pool: &PgPool) -> LoomResult<()> {
++    let verifier = classdesk_admin_verifier()?;
+     // __doctype: stores DocType metadata as JSONB
+     sqlx::query(
+         "CREATE TABLE IF NOT EXISTS \"__doctype\" (
+@@ -227,9 +249,20 @@
+     .await
+     .unwrap_or(false);
+
++    if let Some(expected) = verifier.as_ref() {
++        let stored: Option<String> = sqlx::query_scalar(
++            "SELECT password_hash FROM \"__user\" WHERE email = 'Administrator'",
++        )
++        .fetch_optional(pool)
++        .await
++        .map_err(|e| LoomError::Internal(format!("Failed to verify legacy administrator: {}", e)))?;
++        if stored.as_ref().is_some_and(|hash| hash != expected) {
++            return Err(LoomError::Validation("Existing legacy administrator does not match the closed-mode verifier; use a fresh disposable database".to_string()));
++        }
++    }
++
+     if !admin_exists {
+-        // Default password: "admin" — user should change on first login
+-        let hash = hash_password("admin");
++        let hash = verifier.unwrap_or_else(|| hash_password("admin"));
+         sqlx::query(
+             "INSERT INTO \"__user\" (email, password_hash, full_name, roles) VALUES ('Administrator', $1, 'Administrator', '[\"Administrator\", \"System Manager\", \"All\"]')"
+         )
+@@ -237,7 +270,7 @@
+         .execute(pool)
+         .await
+         .map_err(|e| LoomError::Internal(format!("Failed to seed admin user: {}", e)))?;
+-        tracing::info!("Seeded default Administrator user (password: admin)");
++        tracing::info!("Seeded Administrator user");
+     }
+
+     tracing::info!("System tables created/verified");
+@@ -276,6 +309,18 @@
+         .format("%Y-%m-%d %H:%M:%S%.6f")
+         .to_string();
+
++    let verifier = classdesk_admin_verifier()?;
++    if let Some(expected) = verifier.as_ref() {
++        let sql = format!("SELECT password_hash FROM \"{}\" WHERE id = 'Administrator'", user_table);
++        let row: Option<Option<String>> = sqlx::query_scalar(&sql)
++            .fetch_optional(pool)
++            .await
++            .map_err(|e| LoomError::Internal(format!("Failed to verify DocType administrator: {}", e)))?;
++        if row.as_ref().is_some_and(|hash| hash.as_ref() != Some(expected)) {
++            return Err(LoomError::Validation("Existing DocType administrator does not match the closed-mode verifier; use a fresh disposable database".to_string()));
++        }
++    }
++
+     if !admin_exists {
+         // Copy from __user if it exists there
+         let legacy_admin: Option<(String, String)> = sqlx::query_as(
+@@ -285,8 +330,12 @@
+         .await
+         .unwrap_or(None);
+
+-        let (password_hash, full_name) =
+-            legacy_admin.unwrap_or_else(|| (hash_password("admin"), "Administrator".to_string()));
++        let (password_hash, full_name) = match (legacy_admin, verifier) {
++            (Some((hash, name)), Some(expected)) if hash == expected => (hash, name),
++            (_, Some(_)) => return Err(LoomError::Validation("Cannot seed closed-mode DocType administrator without its verified legacy row".to_string())),
++            (Some((hash, name)), None) => (hash, name),
++            (None, None) => (hash_password("admin"), "Administrator".to_string()),
++        };
+
+         let sql = format!(
+         "INSERT INTO \"{}\" (id, email, full_name, password_hash, enabled, roles_json, owner, creation, modified, modified_by, docstatus) \

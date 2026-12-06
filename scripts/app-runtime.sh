@@ -14,6 +14,24 @@ pin=08d59c2af7a20b5c3bd80c33650f75b92a6face3
     echo "Set CLASSDESK_LOCAL_DEMO=yes and provide a disposable loopback classdesk_demo or classdesk_demo_fresh PostgreSQL URL via DATABASE_URL." >&2
     exit 2
 }
+case "${CLASSDESK_LOCAL_AUTH:-}" in
+    '') ;;
+    closed)
+        auth_patch="$root/runtime-patches/closed-local-auth.patch"
+        git -C "$upstream" apply --reverse --check "$auth_patch" 2>/dev/null &&
+            LC_ALL=C grep -aq -- CLASSDESK_ADMIN_VERIFIER_FILE "$cli" || {
+                echo "Closed local auth needs the documented patched checkout and binary." >&2; exit 2;
+            }
+        verifier="${CLASSDESK_ADMIN_VERIFIER_FILE:-}"
+        [[ -f "$verifier" && ! -L "$verifier" &&
+           "$(stat -c '%a:%u' -- "$verifier")" == "600:$(id -u)" ]] || {
+            echo "Closed local auth needs an owner-only (0600) administrator verifier file." >&2; exit 2;
+        }
+        CLASSDESK_ADMIN_VERIFIER_FILE="$(realpath -- "$verifier")"
+        export CLASSDESK_LOCAL_AUTH CLASSDESK_ADMIN_VERIFIER_FILE
+        ;;
+    *) echo "Unknown CLASSDESK_LOCAL_AUTH profile; use closed or leave it unset." >&2; exit 2 ;;
+esac
 cd "$project"
 if [[ ! -e core_doctypes && ! -L core_doctypes ]]; then
     ln -s "$upstream/core_doctypes" core_doctypes
