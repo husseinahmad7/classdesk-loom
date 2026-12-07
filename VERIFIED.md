@@ -112,3 +112,20 @@ Loom is pinned to 08d59c2af7a20b5c3bd80c33650f75b92a6face3.
   in the checked runtime log.
 - Loopback only, no production hardening, generic upstream authorization
   audit, pre-existing database conversion, or hosted trial.
+
+## Fresh-checkout managed auth reproducibility
+
+- Started from preview `e1273c8`, checked out the exact upstream pin again,
+  and built it with Rust 1.94.0 and the patched lockfile as a regular user.
+  The new absolute Cargo target differed from the ambient target. Cargo
+  reported one newly compiled `loom_cli` at that path.
+- The real managed-auth harness completed against disposable PostgreSQL
+  17.12. It exercised role isolation, agent resolution, immediate disable,
+  restart persistence, verifier/storage invariants and failure on mismatched
+  legacy administrator state. The CLI SHA-256 remained
+  `943fdd40b8b018602e5d42ad771cf7a12f3e45c7fd01c5abd043573d98dce38a`
+  from before execution to after; this identifies the verified local artifact,
+  not an expected hash across toolchains.
+- Checked the GitHub workflow definition and the official PostgreSQL source
+  checksum. The local run used installed 17.12 binaries; the new workflow's
+  source compilation and hosted execution have not yet been run.

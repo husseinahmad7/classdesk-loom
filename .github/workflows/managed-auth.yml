@@ -1,0 +1,42 @@
+name: Loom managed auth proof
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/managed-auth.yml'
+      - 'scripts/**'
+      - 'tests/managed_auth_http.py'
+      - 'runtime-patches/**'
+      - 'templates/**'
+      - 'src/**'
+      - 'Cargo.*'
+  push:
+    paths:
+      - '.github/workflows/managed-auth.yml'
+      - 'scripts/**'
+      - 'tests/managed_auth_http.py'
+      - 'runtime-patches/**'
+      - 'templates/**'
+      - 'src/**'
+      - 'Cargo.*'
+permissions:
+  contents: read
+jobs:
+  managed-auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare build tools
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal
+          sudo apt-get update
+          sudo apt-get install -y bison build-essential flex pkg-config
+      - name: Build PostgreSQL 17.12 from checked source
+        run: scripts/build_proof_postgres.sh "$RUNNER_TEMP/classdesk-pg"
+      - name: Verify the freshly built Loom CLI against disposable PostgreSQL
+        run: |
+          export PGBIN="$RUNNER_TEMP/classdesk-pg/install/bin"
+          scripts/verify_managed_auth.sh "$RUNNER_TEMP/classdesk-loom-proof"

@@ -7,16 +7,46 @@ separate.
 
 ## Build and verify
 
-Use the documented pinned Loom checkout and apply patches in this order:
+Run as a regular Linux user, not root. Use Rust 1.94.0 and PostgreSQL
+**17.12**, plus Git, Bash, curl and Python 3. This command creates a private
+temporary parent and a fresh checkout/target:
 
-1. `runtime-patches/disable-realtime.patch`
-2. `runtime-patches/closed-local-auth.patch`
-3. `runtime-patches/managed-local-auth.patch`
+```bash
+work="$(mktemp -d)"
+scripts/verify_managed_auth.sh "$work/loom-proof"
+```
 
-Use a separate Cargo target for the patched executable and build with
-`cargo build --locked --bin loom_cli`. Then run
-`./scripts/e2e_managed_auth.sh "$upstream" "$upstream/target/debug/loom_cli"`.
-It uses real Loom HTTP endpoints and a disposable PostgreSQL 17 cluster.
+If PostgreSQL is installed outside the normal path, set `PGBIN` to the
+absolute 17.12 bin directory. To build the same pinned PostgreSQL source
+used in CI, install Bison, Flex, make, GCC and pkg-config, then run:
+
+```bash
+scripts/build_proof_postgres.sh "$work/postgres"
+export PGBIN="$work/postgres/install/bin"
+scripts/verify_managed_auth.sh "$work/loom-source-proof"
+```
+
+The wrapper checks out exact Loom commit
+`08d59c2af7a20b5c3bd80c33650f75b92a6face3`, checks and applies
+`disable-realtime`, `closed-local-auth` and `managed-local-auth` in order, and
+builds with the lockfile in a separate absolute target. It uses Cargo's
+reported newly compiled executable for the tests and verifies its SHA-256
+before and after. The tests run the actual Loom HTTP API and a non-root
+local PostgreSQL cluster with synthetic accounts. No external database,
+personal credential, repository secret or production service is used.
+
+For manually prepared upstream source, both steps must use the same
+absolute, fresh Cargo target, even if `CARGO_TARGET_DIR` is already set:
+
+```bash
+export RUSTUP_TOOLCHAIN=1.94.0
+loom_build="$(mktemp -d)"
+(cd "$upstream" && cargo +1.94.0 build --locked --bin loom_cli --target-dir "$loom_build")
+./scripts/e2e_managed_auth.sh "$upstream" "$loom_build/debug/loom_cli"
+```
+
+The dedicated managed-auth workflow runs the source-pinned PostgreSQL build
+and the same wrapper. It is separate from the fast converter-only workflow.
 
 ## What is managed
 
