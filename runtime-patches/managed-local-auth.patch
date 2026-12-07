@@ -1,0 +1,476 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -138,6 +138,18 @@
+ checksum = "f9f3647c145568cec02c42054e07bdf9a5a698e15b466fb2341bfc393cd24aa5"
+ dependencies = [
+  "rustversion",
++]
++
++[[package]]
++name = "argon2"
++version = "0.5.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3c3610892ee6e0cbce8ae2700349fcf8f98adb0dbfbee85aec3c9179d29cc072"
++dependencies = [
++ "base64ct",
++ "blake2",
++ "cpufeatures",
++ "password-hash",
+ ]
+
+ [[package]]
+@@ -284,6 +296,15 @@
+ ]
+
+ [[package]]
++name = "blake2"
++version = "0.10.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
++dependencies = [
++ "digest",
++]
++
++[[package]]
+ name = "block-buffer"
+ version = "0.10.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1647,6 +1668,7 @@
+ name = "loom_core"
+ version = "0.1.0"
+ dependencies = [
++ "argon2",
+  "async-trait",
+  "chrono",
+  "rand 0.8.5",
+@@ -2032,6 +2054,17 @@
+  "redox_syscall 0.5.18",
+  "smallvec",
+  "windows-link",
++]
++
++[[package]]
++name = "password-hash"
++version = "0.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "346f04948ba92c43e8469c1ee6736c7563d71012b17d40745260fe106aac2166"
++dependencies = [
++ "base64ct",
++ "rand_core 0.6.4",
++ "subtle",
+ ]
+
+ [[package]]
+--- a/crates/loom_api/src/middleware/auth.rs
++++ b/crates/loom_api/src/middleware/auth.rs
+@@ -66,6 +66,9 @@
+     auth_header: Option<&str>,
+     cookie_header: Option<&str>,
+ ) -> Option<(String, Vec<String>)> {
++    if loom_core::db::migrate::managed_auth() {
++        return validate_session(pool, &extract_sid(cookie_header?)?).await;
++    }
+     // 1. Check session cookie (with cache)
+     if let Some(cookies) = cookie_header {
+         if let Some(sid) = extract_sid(cookies) {
+@@ -133,6 +136,8 @@
+     if let Some(val) = result {
+         return val == "true" || val == "t" || val == "1" || val == "yes";
+     }
++
++    if loom_core::db::migrate::managed_auth() { return Default::default(); }
+
+     // Fallback to __user
+     let result: Option<bool> =
+@@ -164,6 +169,8 @@
+         return parse_roles_json(&val);
+     }
+
++    if loom_core::db::migrate::managed_auth() { return Default::default(); }
++
+     // Fallback to __user (legacy)
+     let roles_json: Option<Value> =
+         sqlx::query_scalar("SELECT roles FROM \"__user\" WHERE email = $1 AND enabled = TRUE")
+--- a/crates/loom_api/src/routes/auth.rs
++++ b/crates/loom_api/src/routes/auth.rs
+@@ -42,7 +42,9 @@
+         ));
+     }
+
+-    if !verify_password(&body.password, &password_hash) {
++    let password = body.password;
++    let verified = tokio::task::spawn_blocking(move || verify_password(&password, &password_hash)).await.unwrap_or(false);
++    if !verified {
+         return Err((
+             StatusCode::UNAUTHORIZED,
+             Json(json!({"error": "Invalid email or password"})),
+@@ -239,6 +241,8 @@
+         return Some((id, password_hash, full_name, enabled, roles));
+     }
+
++    if loom_core::db::migrate::managed_auth() { return None; }
++
+     // Fallback to __user (legacy)
+     let row: Option<(String, String, String, bool)> = sqlx::query_as(
+         "SELECT email, password_hash, full_name, enabled FROM \"__user\" WHERE email = $1",
+--- a/crates/loom_api/src/routes/resource.rs
++++ b/crates/loom_api/src/routes/resource.rs
+@@ -52,6 +52,9 @@
+         return Ok(Json(json!({ "data": docs })));
+     }
+
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .cache
+         .get_effective_meta(&state.registry, &state.pool, &doctype)
+@@ -99,6 +102,9 @@
+     Extension(ctx): Extension<RequestContext>,
+     Path((doctype, name)): Path<(String, String)>,
+ ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .cache
+         .get_effective_meta(&state.registry, &state.pool, &doctype)
+@@ -120,6 +126,9 @@
+     Path(doctype): Path<String>,
+     Json(mut body): Json<Value>,
+ ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .cache
+         .get_effective_meta(&state.registry, &state.pool, &doctype)
+@@ -244,6 +253,9 @@
+     Path((doctype, name)): Path<(String, String)>,
+     Json(mut body): Json<Value>,
+ ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .cache
+         .get_effective_meta(&state.registry, &state.pool, &doctype)
+@@ -334,6 +346,9 @@
+     Extension(ctx): Extension<RequestContext>,
+     Path((doctype, name)): Path<(String, String)>,
+ ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .cache
+         .get_effective_meta(&state.registry, &state.pool, &doctype)
+@@ -357,6 +372,9 @@
+     Extension(ctx): Extension<RequestContext>,
+     Path((doctype, name)): Path<(String, String)>,
+ ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .cache
+         .get_effective_meta(&state.registry, &state.pool, &doctype)
+@@ -380,6 +398,9 @@
+     Extension(ctx): Extension<RequestContext>,
+     Path((doctype, name)): Path<(String, String)>,
+ ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .cache
+         .get_effective_meta(&state.registry, &state.pool, &doctype)
+@@ -417,6 +438,9 @@
+         ));
+     }
+
++    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
++        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
++    }
+     let meta = state
+         .registry
+         .get_meta(&doctype)
+--- a/crates/loom_api/src/server.rs
++++ b/crates/loom_api/src/server.rs
+@@ -42,7 +42,7 @@
+     });
+
+     // Auth routes — public, no auth middleware
+-    let signup = if std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() == Ok("closed") {
++    let signup = if loom_core::db::migrate::closed_auth() {
+         Router::new().route(
+             "/api/auth/signup",
+             post(|| async { axum::http::StatusCode::NOT_FOUND }),
+--- /dev/null
++++ b/crates/loom_cli/src/commands/local_account.rs
+@@ -0,0 +1,125 @@
++use clap::{Args, Subcommand};
++use loom_core::db::migrate::{managed_auth, managed_hash, seed_admin_to_doctype_table};
++use std::{
++    io::{Read, Write},
++    os::unix::fs::OpenOptionsExt,
++    path::PathBuf,
++};
++
++#[derive(Debug, Args)]
++pub struct LocalAccountArgs {
++    #[command(subcommand)]
++    action: Action,
++}
++
++#[derive(Debug, Subcommand)]
++enum Action {
++    /// Generate a verifier from a password read on stdin; never prints it.
++    Verifier { file: PathBuf },
++    /// Add a help-desk requester or agent; refuses duplicate identities.
++    Add { email: String, role: String },
++    /// Disable a managed account and revoke its sessions.
++    Disable { email: String },
++}
++
++fn password() -> anyhow::Result<String> {
++    let mut value = String::new();
++    std::io::stdin().take(1026).read_to_string(&mut value)?;
++    if value.ends_with('\n') {
++        value.pop();
++    }
++    anyhow::ensure!(
++        (16..=1024).contains(&value.len()) && !value.chars().any(char::is_control),
++        "Provide 16–1024 bytes without control characters on stdin"
++    );
++    Ok(value)
++}
++
++fn email_ok(email: &str) -> bool {
++    email.ends_with("@example.test")
++        && email.len() <= 100
++        && email.split('@').count() == 2
++        && email.len() > "@example.test".len()
++        && email
++            .bytes()
++            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"@._-".contains(&b))
++}
++
++pub async fn run(args: LocalAccountArgs) -> anyhow::Result<()> {
++    anyhow::ensure!(managed_auth(), "Set CLASSDESK_LOCAL_AUTH=managed");
++    if let Action::Verifier { ref file } = args.action {
++        let verifier = managed_hash(&password()?)?;
++        let mut output = std::fs::OpenOptions::new()
++            .write(true)
++            .create_new(true)
++            .mode(0o600)
++            .open(file)?;
++        writeln!(output, "{verifier}")?;
++        println!("Private verifier created.");
++        return Ok(());
++    }
++    let url = std::env::var("DATABASE_URL")?;
++    let prefix = url
++        .strip_prefix("postgresql://")
++        .or_else(|| url.strip_prefix("postgres://"));
++    let check = prefix
++        .and_then(|s| s.split_once("@127.0.0.1:"))
++        .and_then(|(_, s)| s.split_once('/'));
++    anyhow::ensure!(
++        std::env::var("CLASSDESK_LOCAL_DEMO").as_deref() == Ok("yes")
++            && check.is_some_and(|(port, db)| port.parse::<u16>().is_ok()
++                && ["classdesk_demo", "classdesk_demo_fresh"].contains(&db)),
++        "Use an explicitly opted-in disposable loopback database"
++    );
++    let pool = sqlx::PgPool::connect(&url)
++        .await
++        .map_err(|_| anyhow::anyhow!("Cannot connect to disposable database"))?;
++    seed_admin_to_doctype_table(&pool).await?;
++    let mut tx = pool.begin().await?;
++    match args.action {
++        Action::Add { email, role } => {
++            anyhow::ensure!(
++                email_ok(&email),
++                "Use a lowercase synthetic @example.test address"
++            );
++            let role = match role.as_str() {
++                "requester" => "ClassDesk Help Desk Requester",
++                "agent" => "ClassDesk Help Desk Agent",
++                _ => anyhow::bail!("Role must be requester or agent"),
++            };
++            let has_role: bool =
++                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM role WHERE id=$1)")
++                    .bind(role)
++                    .fetch_one(&mut *tx)
++                    .await?;
++            anyhow::ensure!(has_role, "Install the Help Desk role fixtures first");
++            let hash = managed_hash(&password()?)?;
++            let result = sqlx::query("INSERT INTO \"user\" (id,email,full_name,enabled,password_hash,roles_json,owner,creation,modified,modified_by,docstatus) VALUES ($1,$1,$1,true,$2,$3,'Administrator',NOW(),NOW(),'Administrator',0) ON CONFLICT DO NOTHING")
++                .bind(&email).bind(hash).bind(serde_json::json!([role])).execute(&mut *tx).await
++                .map_err(|_|anyhow::anyhow!("Could not store managed account"))?;
++            anyhow::ensure!(
++                result.rows_affected() == 1,
++                "Managed identity already exists; nothing changed"
++            );
++        }
++        Action::Disable { email } => {
++            anyhow::ensure!(
++                email_ok(&email),
++                "Use a lowercase synthetic @example.test address"
++            );
++            let result = sqlx::query("UPDATE \"user\" SET enabled=false WHERE id=$1")
++                .bind(&email)
++                .execute(&mut *tx)
++                .await?;
++            anyhow::ensure!(result.rows_affected() == 1, "Managed identity not found");
++            sqlx::query("DELETE FROM \"__session\" WHERE user_email=$1")
++                .bind(email)
++                .execute(&mut *tx)
++                .await?;
++        }
++        Action::Verifier { .. } => unreachable!(),
++    }
++    tx.commit().await?;
++    println!("Managed account change completed.");
++    Ok(())
++}
+--- a/crates/loom_cli/src/commands/mod.rs
++++ b/crates/loom_cli/src/commands/mod.rs
+@@ -1,3 +1,4 @@
++pub mod local_account;
+ pub mod console;
+ pub mod export_fixtures;
+ pub mod get_app;
+--- a/crates/loom_cli/src/main.rs
++++ b/crates/loom_cli/src/main.rs
+@@ -17,6 +17,9 @@
+
+ #[derive(Subcommand)]
+ enum Command {
++    /// Provision synthetic local accounts offline
++    LocalAccount(commands::local_account::LocalAccountArgs),
++
+     /// Start the Loom web server
+     Serve(commands::serve::ServeArgs),
+
+@@ -61,6 +64,7 @@
+     }
+
+     match cli.command {
++        Command::LocalAccount(args) => commands::local_account::run(args).await,
+         Command::Serve(args) => commands::serve::run(args).await,
+         Command::NewSite(args) => commands::new_site::run(args).await,
+         Command::NewApp(args) => commands::new_app::run(args).await,
+--- a/crates/loom_core/Cargo.toml
++++ b/crates/loom_core/Cargo.toml
+@@ -17,5 +17,6 @@
+ uuid.workspace = true
+ rand.workspace = true
+ sha2.workspace = true
++argon2 = { version = "=0.5.3", features = ["std"] }
+ regex.workspace = true
+ async-trait.workspace = true
+--- a/crates/loom_core/src/db/migrate.rs
++++ b/crates/loom_core/src/db/migrate.rs
+@@ -12,25 +12,73 @@
+     format!("{:x}", hasher.finalize())
+ }
+
+-/// Verify a password against a stored hash.
++pub fn managed_auth() -> bool {
++    std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() == Ok("managed")
++}
++
++pub fn closed_auth() -> bool {
++    managed_auth() || std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() == Ok("closed")
++}
++
++fn managed_engine() -> argon2::Argon2<'static> {
++    argon2::Argon2::new(
++        argon2::Algorithm::Argon2id,
++        argon2::Version::V0x13,
++        argon2::Params::new(19456, 2, 1, Some(32)).expect("fixed parameters"),
++    )
++}
++
++pub fn managed_hash(password: &str) -> LoomResult<String> {
++    use argon2::{PasswordHasher, password_hash::SaltString};
++    let salt = SaltString::encode_b64(&rand::random::<[u8; 16]>())
++        .map_err(|_| LoomError::Validation("Could not generate Argon2id salt".into()))?;
++    managed_engine().hash_password(password.as_bytes(), &salt).map(|phc| phc.to_string())
++        .map_err(|_| LoomError::Validation("Could not generate Argon2id verifier".into()))
++}
++
++pub fn valid_managed_hash(value: &str) -> bool {
++    use argon2::PasswordHash;
++    if value.len() > 140 { return false; }
++    let Ok(phc) = PasswordHash::new(value) else { return false; };
++    phc.algorithm.as_str() == "argon2id"
++        && phc.version == Some(19)
++        && phc.params.get_decimal("m") == Some(19456)
++        && phc.params.get_decimal("t") == Some(2)
++        && phc.params.get_decimal("p") == Some(1)
++        && phc.params.iter().count() == 3
++        && phc.salt.is_some_and(|salt| salt.as_str().len() == 22)
++        && phc.hash.is_some_and(|hash| hash.len() == 32)
++}
++
++/// Verify a password against the selected profile's verifier format.
+ pub fn verify_password(password: &str, stored_hash: &str) -> bool {
++    if managed_auth() {
++        use argon2::{PasswordHash, PasswordVerifier};
++        return password.len() <= 1024 && valid_managed_hash(stored_hash)
++            && PasswordHash::new(stored_hash).is_ok_and(|phc| {
++                managed_engine().verify_password(password.as_bytes(), &phc).is_ok()
++            });
++    }
+     hash_password(password) == stored_hash
+ }
+
+ /// Closed loopback mode requires a pre-generated verifier; it is not password rotation.
+ fn classdesk_admin_verifier() -> LoomResult<Option<String>> {
+-    if std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() != Ok("closed") {
++    if !closed_auth() {
+         return Ok(None);
+     }
+     use std::os::unix::fs::PermissionsExt;
+     let fail = || LoomError::Validation("Closed local auth requires a private non-demo admin verifier".to_string());
+     let path = std::env::var_os("CLASSDESK_ADMIN_VERIFIER_FILE").ok_or_else(fail)?;
+     let meta = std::fs::symlink_metadata(&path).map_err(|_| fail())?;
+-    if !meta.is_file() || meta.permissions().mode() & 0o777 != 0o600 || meta.len() > 65 {
++    if !meta.is_file() || meta.permissions().mode() & 0o777 != 0o600 || meta.len() > 141 {
+         return Err(fail());
+     }
+     let content = std::fs::read_to_string(path).map_err(|_| fail())?;
+     let digest = content.strip_suffix('\n').unwrap_or(&content);
++    if managed_auth() {
++        return if valid_managed_hash(digest) { Ok(Some(digest.to_owned())) } else { Err(fail()) };
++    }
+     if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+         || digest == hash_password("admin") {
+         return Err(fail());
+@@ -355,6 +403,24 @@
+
+         tracing::info!("Seeded Administrator into {}", user_table);
+     } // end if !admin_exists
++
++    if managed_auth() {
++        let extra: bool = sqlx::query_scalar("SELECT count(*) <> 1 OR NOT COALESCE(bool_and(email = 'Administrator' AND enabled AND roles = '[\"Administrator\", \"System Manager\", \"All\"]'::jsonb), false) FROM \"__user\"")
++            .fetch_one(pool).await.map_err(|_| LoomError::Validation("Cannot verify managed account storage".into()))?;
++        let invalid: Vec<(String, Option<String>, Option<String>, Option<bool>, Option<serde_json::Value>)> = sqlx::query_as(
++            "SELECT id, email, password_hash, enabled, roles_json FROM \"user\""
++        ).fetch_all(pool).await.map_err(|_| LoomError::Validation("Cannot verify managed account storage".into()))?;
++        let admin_roles = serde_json::json!(["Administrator", "System Manager", "All"]);
++        if extra || invalid.iter().any(|(id, email, hash, enabled, roles)| {
++            email.as_deref() != Some(id.as_str()) || !hash.as_deref().is_some_and(valid_managed_hash)
++                || enabled.is_none() || if id == "Administrator" {
++                    *enabled != Some(true) || roles.as_ref() != Some(&admin_roles)
++                } else { !roles.as_ref().is_some_and(|r| r == &serde_json::json!(["ClassDesk Help Desk Requester"])
++                    || r == &serde_json::json!(["ClassDesk Help Desk Agent"])) }
++        }) {
++            return Err(LoomError::Validation("Unsupported managed account storage; use a fresh disposable database".into()));
++        }
++    }
+
+     // Seed default roles into Role DocType table
+     let role_table = crate::doctype::meta::doctype_table_name("Role");

@@ -29,6 +29,7 @@ The private queue is checked on the server, not hidden by the browser.
 [Run the real Loom/PostgreSQL proof](HELP-DESK.md), including fresh and upgraded
 v2 databases. Both examples remain loopback-only synthetic demos.
 
+The [managed Help Desk profile](MANAGED-AUTH.md) adds opt-in administrator and synthetic user provisioning with Argon2id.
 For an optional, tested local mode with signup disabled and a generated
 administrator password, see [Closed local auth](LOCAL-AUTH.md). This does not
 make the pinned runtime production-ready.

@@ -94,3 +94,21 @@ Loom is pinned to 08d59c2af7a20b5c3bd80c33650f75b92a6face3.
 - A pseudo-terminal check confirmed the helper writes a mode-0600 verifier,
   not the generated plaintext password, to disk. No production or broader
   authentication claim is made.
+
+## Managed local Help Desk identities (December 7)
+
+- The exact pinned Loom build with the three patches compiled offline with its
+  adjusted lockfile. The added lockfile entries cover Argon2 and its two new
+  transitive dependencies without unrelated version upgrades.
+- Real disposable PostgreSQL 17.12 and Loom HTTP confirmed disabled signup,
+  rejection of the demo admin password, generated admin/requesters A/B/agent
+  login, server-side requester isolation, and agent resolution. Duplicate
+  identity and unlisted role were refused; a disabled identity's cookie
+  stopped working and remained disabled after a runtime restart.
+- Direct storage assertions (no hashes printed) confirmed four PHCs fitting
+  the User column, four distinct salts, no plaintext in the User password
+  input column, and one matching legacy administrator only. An inconsistent
+  legacy administrator failed startup before HTTP health. No verifier appeared
+  in the checked runtime log.
+- Loopback only, no production hardening, generic upstream authorization
+  audit, pre-existing database conversion, or hosted trial.

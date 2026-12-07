@@ -16,12 +16,20 @@ pin=08d59c2af7a20b5c3bd80c33650f75b92a6face3
 }
 case "${CLASSDESK_LOCAL_AUTH:-}" in
     '') ;;
-    closed)
-        auth_patch="$root/runtime-patches/closed-local-auth.patch"
-        git -C "$upstream" apply --reverse --check "$auth_patch" 2>/dev/null &&
-            LC_ALL=C grep -aq -- CLASSDESK_ADMIN_VERIFIER_FILE "$cli" || {
-                echo "Closed local auth needs the documented patched checkout and binary." >&2; exit 2;
-            }
+    closed|managed)
+        if [[ "$CLASSDESK_LOCAL_AUTH" == managed ]]; then
+            [[ "$slug" == classdesk_helpdesk ]] &&
+                git -C "$upstream" apply --reverse --check "$root/runtime-patches/managed-local-auth.patch" 2>/dev/null &&
+                "$cli" local-account --help >/dev/null || {
+                    echo "Managed auth needs the documented patched Help Desk runtime." >&2; exit 2;
+                }
+        else
+            auth_patch="$root/runtime-patches/closed-local-auth.patch"
+            git -C "$upstream" apply --reverse --check "$auth_patch" 2>/dev/null &&
+                LC_ALL=C grep -aq -- CLASSDESK_ADMIN_VERIFIER_FILE "$cli" || {
+                    echo "Closed local auth needs the documented patched checkout and binary." >&2; exit 2;
+                }
+        fi
         verifier="${CLASSDESK_ADMIN_VERIFIER_FILE:-}"
         [[ -f "$verifier" && ! -L "$verifier" &&
            "$(stat -c '%a:%u' -- "$verifier")" == "600:$(id -u)" ]] || {
@@ -30,7 +38,7 @@ case "${CLASSDESK_LOCAL_AUTH:-}" in
         CLASSDESK_ADMIN_VERIFIER_FILE="$(realpath -- "$verifier")"
         export CLASSDESK_LOCAL_AUTH CLASSDESK_ADMIN_VERIFIER_FILE
         ;;
-    *) echo "Unknown CLASSDESK_LOCAL_AUTH profile; use closed or leave it unset." >&2; exit 2 ;;
+    *) echo "Unknown CLASSDESK_LOCAL_AUTH profile; use closed, managed or leave it unset." >&2; exit 2 ;;
 esac
 cd "$project"
 if [[ ! -e core_doctypes && ! -L core_doctypes ]]; then
