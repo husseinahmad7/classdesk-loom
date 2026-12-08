@@ -53,6 +53,10 @@ printf 'Loom commit: %s\nCargo executable: %s\nCLI sha256 before proof: %s\n' "$
 "$root/scripts/e2e_managed_auth.sh" "$upstream" "$loom_cli"
 "$root/scripts/e2e_two_apps.sh" "$upstream" "$loom_cli"
 if [[ "${CLASSDESK_VERIFY_OPERATOR_BROWSER:-}" == yes ]]; then
+    (
+        cd "$upstream"
+        CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --target-dir "$target"             -p loom_core --lib managed_roles::tests
+    )
     PYTHONDONTWRITEBYTECODE=1 python3 "$root/tests/test_stage_desks.py"
     CLASSDESK_TEST_OPERATOR_ROLES=yes CLASSDESK_TEST_COMBINED_DESKS=yes CLASSDESK_TEST_COMBINED_BROWSER=yes         "$root/scripts/e2e_two_apps.sh" "$upstream" "$loom_cli"
 fi
