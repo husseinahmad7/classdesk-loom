@@ -62,7 +62,7 @@ function onForm(name, submit) {
   });
 }
 (async () => {
-  config = await api("/config.json");
+  config = await api(new URL("./config.json", document.baseURI));
   by("title").textContent = config.title + " Request Desk";
   onForm("login", async (form, body) => {
     form.elements.password.value = "";

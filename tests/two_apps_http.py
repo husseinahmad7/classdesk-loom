@@ -1,5 +1,6 @@
 """Two native applications in one managed Loom site; the Help Desk owns the frontend."""
 import json
+import os
 import sys
 from http.cookiejar import CookieJar
 from pathlib import Path
@@ -66,8 +67,21 @@ guest = client()
 call(guest, "/api/auth/signup", 404, "POST", {})
 call(guest, "/api/auth/login", 401, "POST", {"email": "Administrator", "password": "admin"})
 call(guest, BOOKING, (401, 403))
-assert "Help Desk" in call(guest, "/", 200)
-config = call(guest, "/config.json", 200)
+if os.environ.get("CLASSDESK_TEST_COMBINED_DESKS") == "yes":
+    root = call(guest, "/", 200)
+    help_desk = "/desks/classdesk_helpdesk/"
+    booking_desk = "/desks/equipment_booking/"
+    for prefix, title in ((help_desk, "ClassDesk Help Desk"), (booking_desk, "ClassDesk Request Desk")):
+        assert prefix + "index.html" in root
+        html = call(guest, prefix + "index.html", 200)
+        assert title in html and 'src="./app.js"' in html and 'href="./style.css"' in html
+        assert 'new URL("./config.json", document.baseURI)' in call(guest, prefix + "app.js", 200)
+        assert ":root" in call(guest, prefix + "style.css", 200)
+    assert call(guest, booking_desk + "config.json", 200)["title"] == "Equipment Booking"
+    config = call(guest, help_desk + "config.json", 200)
+else:
+    assert "Help Desk" in call(guest, "/", 200)
+    config = call(guest, "/config.json", 200)
 assert config["version"] == ("v1" if phase == "v1" else "v2")
 
 def synthetic(label, roles):

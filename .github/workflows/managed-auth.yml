@@ -5,7 +5,7 @@ on:
     paths:
       - '.github/workflows/managed-auth.yml'
       - 'scripts/**'
-      - 'tests/managed_auth_http.py'
+      - 'tests/**'
       - 'runtime-patches/**'
       - 'templates/**'
       - 'src/**'
@@ -14,7 +14,7 @@ on:
     paths:
       - '.github/workflows/managed-auth.yml'
       - 'scripts/**'
-      - 'tests/managed_auth_http.py'
+      - 'tests/**'
       - 'runtime-patches/**'
       - 'templates/**'
       - 'src/**'
@@ -29,6 +29,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Set runner-local browser directory
+        run: printf 'PLAYWRIGHT_BROWSERS_PATH=%s/playwright-browsers\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Install pinned browser test tools
+        run: |
+          python3 -m pip install -r tests/requirements-browser.txt
+          python3 -m playwright install --with-deps --only-shell chromium
       - name: Prepare build tools
         run: |
           rustup toolchain install 1.94.0 --profile minimal
@@ -39,4 +48,6 @@ jobs:
       - name: Verify the freshly built Loom CLI against disposable PostgreSQL
         run: |
           export PGBIN="$RUNNER_TEMP/classdesk-pg/install/bin"
+          export CLASSDESK_VERIFY_OPERATOR_BROWSER=yes
+          export CARGO_PROFILE_DEV_DEBUG=0
           scripts/verify_managed_auth.sh "$RUNNER_TEMP/classdesk-loom-proof"

@@ -77,7 +77,7 @@ function onForm(id, action) {
   });
 }
 (async () => {
-  config = await api("/config.json");
+  config = await api(new URL("./config.json", document.baseURI));
   onForm("login", async (form, body) => {
     form.elements.password.value = "";
     actor = await api("/api/auth/login", "POST", body);

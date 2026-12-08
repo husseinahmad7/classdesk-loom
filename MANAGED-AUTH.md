@@ -126,3 +126,46 @@ contains the fixture patch, run the focused proof directly:
 PGBIN=/absolute/path/to/postgresql-17.12/bin \
   scripts/e2e_two_apps.sh /absolute/path/to/patched-loom /absolute/path/to/loom_cli
 ```
+
+### Optional operator policy for app-scoped roles
+
+For a fresh disposable loopback installation, an operator can allow specific
+roles from trusted installed apps. Install the apps and their fixtures first
+using the patched runtime, then stop the demo server. Create a private
+(0600) JSON file outside the app's public desk. Its owner must be the same as
+the administrator verifier's owner:
+
+```json
+{
+  "version": 1,
+  "grants": [
+    {"app": "equipment_booking", "module": "Equipment Booking", "role": "Equipment Booking Clerk"},
+    {"app": "equipment_booking", "module": "Equipment Booking", "role": "Equipment Booking Reviewer"}
+  ]
+}
+```
+
+Set `CLASSDESK_MANAGED_ROLE_POLICY_FILE` to that file's absolute path. Keep
+the fixture flag unset. The same managed account command can then read a
+password from standard input without echoing it or putting it in the command:
+
+```bash
+read -r -s password
+printf '%s' "$password" | "$loom_cli" local-account add-app \
+  clerk@example.test equipment_booking "Equipment Booking Clerk"
+unset password
+```
+
+Keep the policy configured when serving or managing these accounts. The
+runtime refuses missing, unsafe, ambiguous, or non-installed grants; the
+offline command refuses a role not approved for that app, system roles, and
+duplicate identities. Existing Help Desk roles still work with the old
+`local-account add` path. Revocation or password rotation uses the same
+managed account commands. Do not edit the policy or install app changes while
+the server is active; use the supported account disable operation when an
+identity must immediately lose access.
+
+Apps in this one installation are **trusted code** and share a server origin;
+the allowlist is not a tenant boundary or a sandbox for third-party apps.
+This profile still requires synthetic local accounts and a loopback demo DB;
+do not use it to create customer accounts or promise production auth support.

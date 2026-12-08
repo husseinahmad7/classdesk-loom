@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run against a new, disposable loopback database only.
 set -euo pipefail
-if [[ $# != 5 || ( "$1" != install && "$1" != serve && "$1" != migrate ) ]]; then
+if [[ $# -lt 5 ]] || { [[ "$1" != serve-desks ]] && [[ $# != 5 || ( "$1" != install && "$1" != serve && "$1" != migrate ) ]]; }; then
     echo "Usage: $0 install|serve|migrate PROJECT APP_SLUG LOOM_CHECKOUT ABSOLUTE_LOOM_CLI" >&2
+    echo "       $0 serve-desks PROJECT PRIMARY_APP LOOM_CHECKOUT ABSOLUTE_LOOM_CLI [OTHER_APP ...]" >&2
     exit 2
 fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -63,4 +64,21 @@ if [[ "$mode" == migrate ]]; then
 fi
 port="${CLASSDESK_PORT:-8000}"
 [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "Invalid port" >&2; exit 2; }
+if [[ "$mode" == serve-desks ]]; then
+    shift 5
+    scratch="$(mktemp -d)"
+    pid=''
+    cleanup() {
+        if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+        rm -rf -- "$scratch"
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    python3 "$root/scripts/stage-desks.py" "$project" "$scratch/frontend" "$slug" "$@"
+    "$cli" serve --host 127.0.0.1 --port "$port" --apps-dir "$project/apps" --frontend-dir "$scratch/frontend" &
+    pid=$!
+    wait "$pid"
+    exit
+fi
 exec "$cli" serve --host 127.0.0.1 --port "$port" --apps-dir "$project/apps" --frontend-dir "$project/apps/$slug/desk"

@@ -1,11 +1,11 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 88502e9..7ca12d4 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -138,6 +138,18 @@
- checksum = "f9f3647c145568cec02c42054e07bdf9a5a698e15b466fb2341bfc393cd24aa5"
- dependencies = [
+@@ -140,6 +140,18 @@ dependencies = [
   "rustversion",
-+]
-+
+ ]
+ 
 +[[package]]
 +name = "argon2"
 +version = "0.5.3"
@@ -16,13 +16,16 @@
 + "blake2",
 + "cpufeatures",
 + "password-hash",
- ]
-
++]
++
  [[package]]
-@@ -284,6 +296,15 @@
+ name = "async-trait"
+ version = "0.1.89"
+@@ -283,6 +295,15 @@ dependencies = [
+  "serde_core",
  ]
-
- [[package]]
+ 
++[[package]]
 +name = "blake2"
 +version = "0.10.6"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -31,11 +34,10 @@
 + "digest",
 +]
 +
-+[[package]]
+ [[package]]
  name = "block-buffer"
  version = "0.10.4"
- source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1647,6 +1668,7 @@
+@@ -1647,6 +1668,7 @@ dependencies = [
  name = "loom_core"
  version = "0.1.0"
  dependencies = [
@@ -43,12 +45,10 @@
   "async-trait",
   "chrono",
   "rand 0.8.5",
-@@ -2032,6 +2054,17 @@
-  "redox_syscall 0.5.18",
-  "smallvec",
+@@ -2034,6 +2056,17 @@ dependencies = [
   "windows-link",
-+]
-+
+ ]
+ 
 +[[package]]
 +name = "password-hash"
 +version = "0.5.0"
@@ -58,12 +58,16 @@
 + "base64ct",
 + "rand_core 0.6.4",
 + "subtle",
- ]
-
++]
++
  [[package]]
+ name = "pbkdf2"
+ version = "0.12.2"
+diff --git a/crates/loom_api/src/middleware/auth.rs b/crates/loom_api/src/middleware/auth.rs
+index 9622bb4..5e2fd21 100644
 --- a/crates/loom_api/src/middleware/auth.rs
 +++ b/crates/loom_api/src/middleware/auth.rs
-@@ -66,6 +66,9 @@
+@@ -66,6 +66,9 @@ async fn resolve_user(
      auth_header: Option<&str>,
      cookie_header: Option<&str>,
  ) -> Option<(String, Vec<String>)> {
@@ -73,39 +77,41 @@
      // 1. Check session cookie (with cache)
      if let Some(cookies) = cookie_header {
          if let Some(sid) = extract_sid(cookies) {
-@@ -133,6 +136,8 @@
-     if let Some(val) = result {
+@@ -134,6 +137,8 @@ async fn check_user_enabled(pool: &PgPool, email: &str) -> bool {
          return val == "true" || val == "t" || val == "1" || val == "yes";
      }
-+
+ 
 +    if loom_core::db::migrate::managed_auth() { return Default::default(); }
-
++
      // Fallback to __user
      let result: Option<bool> =
-@@ -164,6 +169,8 @@
+         sqlx::query_scalar("SELECT enabled FROM \"__user\" WHERE email = $1")
+@@ -164,6 +169,8 @@ async fn get_user_roles(pool: &PgPool, email: &str) -> Vec<String> {
          return parse_roles_json(&val);
      }
-
+ 
 +    if loom_core::db::migrate::managed_auth() { return Default::default(); }
 +
      // Fallback to __user (legacy)
      let roles_json: Option<Value> =
          sqlx::query_scalar("SELECT roles FROM \"__user\" WHERE email = $1 AND enabled = TRUE")
+diff --git a/crates/loom_api/src/routes/auth.rs b/crates/loom_api/src/routes/auth.rs
+index 137e017..55bcc19 100644
 --- a/crates/loom_api/src/routes/auth.rs
 +++ b/crates/loom_api/src/routes/auth.rs
 @@ -8,7 +8,7 @@ use serde::Deserialize;
  use serde_json::{json, Value};
  use uuid::Uuid;
-
+ 
 -use loom_core::db::migrate::{hash_password, verify_password};
 +use loom_core::db::migrate::{hash_password, managed_auth, verify_password};
-
+ 
  use crate::server::AppState;
-
+ 
 @@ -42,7 +42,12 @@ pub async fn login(
          ));
      }
-
+ 
 -    if !verify_password(&body.password, &password_hash) {
 +    let password = body.password;
 +    let expected_hash = managed_auth().then(|| password_hash.clone());
@@ -119,7 +125,7 @@
 @@ -53,20 +58,42 @@ pub async fn login(
      let sid = Uuid::new_v4().to_string();
      let expires_hours = 24 * 7; // 7 days
-
+ 
 -    sqlx::query(
 +    let insert = sqlx::query(
          "INSERT INTO \"__session\" (sid, user_email, expires) VALUES ($1, $2, NOW() + $3 * INTERVAL '1 hour')",
@@ -163,31 +169,33 @@
 +    } else {
 +        insert.execute(&state.pool).await.map_err(session_error)?;
 +    }
-
+ 
      // Set cookie
      let cookie = format!(
 @@ -239,6 +266,8 @@ async fn lookup_user(
          return Some((id, password_hash, full_name, enabled, roles));
      }
-
+ 
 +    if loom_core::db::migrate::managed_auth() { return None; }
 +
      // Fallback to __user (legacy)
      let row: Option<(String, String, String, bool)> = sqlx::query_as(
          "SELECT email, password_hash, full_name, enabled FROM \"__user\" WHERE email = $1",
+diff --git a/crates/loom_api/src/routes/resource.rs b/crates/loom_api/src/routes/resource.rs
+index e2d5657..67a508f 100644
 --- a/crates/loom_api/src/routes/resource.rs
 +++ b/crates/loom_api/src/routes/resource.rs
-@@ -52,6 +52,9 @@
+@@ -52,6 +52,9 @@ pub async fn get_list(
          return Ok(Json(json!({ "data": docs })));
      }
-
+ 
 +    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
 +        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
 +    }
      let meta = state
          .cache
          .get_effective_meta(&state.registry, &state.pool, &doctype)
-@@ -99,6 +102,9 @@
+@@ -99,6 +102,9 @@ pub async fn get_doc(
      Extension(ctx): Extension<RequestContext>,
      Path((doctype, name)): Path<(String, String)>,
  ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -197,7 +205,7 @@
      let meta = state
          .cache
          .get_effective_meta(&state.registry, &state.pool, &doctype)
-@@ -120,6 +126,9 @@
+@@ -120,6 +126,9 @@ pub async fn insert_doc(
      Path(doctype): Path<String>,
      Json(mut body): Json<Value>,
  ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
@@ -207,7 +215,7 @@
      let meta = state
          .cache
          .get_effective_meta(&state.registry, &state.pool, &doctype)
-@@ -244,6 +253,9 @@
+@@ -244,6 +253,9 @@ pub async fn update_doc(
      Path((doctype, name)): Path<(String, String)>,
      Json(mut body): Json<Value>,
  ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -217,7 +225,7 @@
      let meta = state
          .cache
          .get_effective_meta(&state.registry, &state.pool, &doctype)
-@@ -334,6 +346,9 @@
+@@ -334,6 +346,9 @@ pub async fn delete_doc(
      Extension(ctx): Extension<RequestContext>,
      Path((doctype, name)): Path<(String, String)>,
  ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -227,7 +235,7 @@
      let meta = state
          .cache
          .get_effective_meta(&state.registry, &state.pool, &doctype)
-@@ -357,6 +372,9 @@
+@@ -357,6 +372,9 @@ pub async fn submit_doc(
      Extension(ctx): Extension<RequestContext>,
      Path((doctype, name)): Path<(String, String)>,
  ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -237,7 +245,7 @@
      let meta = state
          .cache
          .get_effective_meta(&state.registry, &state.pool, &doctype)
-@@ -380,6 +398,9 @@
+@@ -380,6 +398,9 @@ pub async fn cancel_doc(
      Extension(ctx): Extension<RequestContext>,
      Path((doctype, name)): Path<(String, String)>,
  ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -247,30 +255,35 @@
      let meta = state
          .cache
          .get_effective_meta(&state.registry, &state.pool, &doctype)
-@@ -417,6 +438,9 @@
+@@ -417,6 +438,9 @@ pub async fn export_fixtures(
          ));
      }
-
+ 
 +    if loom_core::db::migrate::managed_auth() && doctype.eq_ignore_ascii_case("User") {
 +        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "Use the local managed-account command"}))));
 +    }
      let meta = state
          .registry
          .get_meta(&doctype)
+diff --git a/crates/loom_api/src/server.rs b/crates/loom_api/src/server.rs
+index b4e40b7..8c3c7b9 100644
 --- a/crates/loom_api/src/server.rs
 +++ b/crates/loom_api/src/server.rs
-@@ -42,7 +42,7 @@
+@@ -42,7 +42,7 @@ pub fn build_router(state: AppState, frontend_dir: Option<String>) -> Router {
      });
-
+ 
      // Auth routes — public, no auth middleware
 -    let signup = if std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() == Ok("closed") {
 +    let signup = if loom_core::db::migrate::closed_auth() {
          Router::new().route(
              "/api/auth/signup",
              post(|| async { axum::http::StatusCode::NOT_FOUND }),
+diff --git a/crates/loom_cli/src/commands/local_account.rs b/crates/loom_cli/src/commands/local_account.rs
+new file mode 100644
+index 0000000..bcdb1d3
 --- /dev/null
 +++ b/crates/loom_cli/src/commands/local_account.rs
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,165 @@
 +use clap::{Args, Subcommand};
 +use loom_core::db::migrate::{managed_auth, managed_hash, seed_admin_to_doctype_table, verify_password};
 +use std::{
@@ -291,6 +304,8 @@
 +    Verifier { file: PathBuf },
 +    /// Add a help-desk requester or agent; refuses duplicate identities.
 +    Add { email: String, role: String },
++    /// Add one role listed in the operator policy for an installed app.
++    AddApp { email: String, app: String, role: String },
 +    /// Disable a managed account and revoke its sessions.
 +    Disable { email: String },
 +    /// Replace a managed account password from stdin and revoke its sessions.
@@ -352,15 +367,22 @@
 +    seed_admin_to_doctype_table(&pool).await?;
 +    let mut tx = pool.begin().await?;
 +    match args.action {
-+        Action::Add { email, role } => {
++        Action::Add { ref email, ref role } | Action::AddApp { ref email, ref role, .. } => {
 +            anyhow::ensure!(
 +                email_ok(&email),
 +                "Use a lowercase synthetic @example.test address"
 +            );
-+            let role = match role.as_str() {
-+                "requester" => "ClassDesk Help Desk Requester",
-+                "agent" => "ClassDesk Help Desk Agent",
-+                _ => anyhow::bail!("Role must be requester or agent"),
++            let role = if let Action::AddApp { app, .. } = &args.action {
++                let allowed = loom_core::db::managed_roles::verified_managed_roles(&pool).await?;
++                anyhow::ensure!(allowed.get(role).is_some_and(|grant| grant.app == *app),
++                    "Role is not approved for that installed app");
++                role.as_str()
++            } else {
++                match role.as_str() {
++                    "requester" => "ClassDesk Help Desk Requester",
++                    "agent" => "ClassDesk Help Desk Agent",
++                    _ => anyhow::bail!("Role must be requester or agent"),
++                }
 +            };
 +            let has_role: bool =
 +                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM role WHERE id=$1)")
@@ -370,7 +392,7 @@
 +            anyhow::ensure!(has_role, "Install the Help Desk role fixtures first");
 +            let hash = managed_hash(&password()?)?;
 +            let result = sqlx::query("INSERT INTO \"user\" (id,email,full_name,enabled,password_hash,roles_json,owner,creation,modified,modified_by,docstatus) VALUES ($1,$1,$1,true,$2,$3,'Administrator',NOW(),NOW(),'Administrator',0) ON CONFLICT DO NOTHING")
-+                .bind(&email).bind(hash).bind(serde_json::json!([role])).execute(&mut *tx).await
++                .bind(email).bind(hash).bind(serde_json::json!([role])).execute(&mut *tx).await
 +                .map_err(|_|anyhow::anyhow!("Could not store managed account"))?;
 +            anyhow::ensure!(
 +                result.rows_affected() == 1,
@@ -427,6 +449,8 @@
 +    println!("Managed account change completed.");
 +    Ok(())
 +}
+diff --git a/crates/loom_cli/src/commands/mod.rs b/crates/loom_cli/src/commands/mod.rs
+index 780ed34..73326e8 100644
 --- a/crates/loom_cli/src/commands/mod.rs
 +++ b/crates/loom_cli/src/commands/mod.rs
 @@ -1,3 +1,4 @@
@@ -434,10 +458,12 @@
  pub mod console;
  pub mod export_fixtures;
  pub mod get_app;
+diff --git a/crates/loom_cli/src/main.rs b/crates/loom_cli/src/main.rs
+index c5fb4b4..0b257bc 100644
 --- a/crates/loom_cli/src/main.rs
 +++ b/crates/loom_cli/src/main.rs
-@@ -17,6 +17,9 @@
-
+@@ -17,6 +17,9 @@ struct Cli {
+ 
  #[derive(Subcommand)]
  enum Command {
 +    /// Provision synthetic local accounts offline
@@ -445,30 +471,203 @@
 +
      /// Start the Loom web server
      Serve(commands::serve::ServeArgs),
-
-@@ -61,6 +64,7 @@
+ 
+@@ -61,6 +64,7 @@ async fn main() -> anyhow::Result<()> {
      }
-
+ 
      match cli.command {
 +        Command::LocalAccount(args) => commands::local_account::run(args).await,
          Command::Serve(args) => commands::serve::run(args).await,
          Command::NewSite(args) => commands::new_site::run(args).await,
          Command::NewApp(args) => commands::new_app::run(args).await,
+diff --git a/crates/loom_core/Cargo.toml b/crates/loom_core/Cargo.toml
+index 438e384..2921e76 100644
 --- a/crates/loom_core/Cargo.toml
 +++ b/crates/loom_core/Cargo.toml
-@@ -17,5 +17,6 @@
+@@ -17,5 +17,6 @@ chrono.workspace = true
  uuid.workspace = true
  rand.workspace = true
  sha2.workspace = true
 +argon2 = { version = "=0.5.3", features = ["std"] }
  regex.workspace = true
  async-trait.workspace = true
+diff --git a/crates/loom_core/src/db/managed_roles.rs b/crates/loom_core/src/db/managed_roles.rs
+new file mode 100644
+index 0000000..16848ce
+--- /dev/null
++++ b/crates/loom_core/src/db/managed_roles.rs
+@@ -0,0 +1,163 @@
++//! Optional explicit operator policy for trusted app roles in managed loopback sites.
++use crate::error::{LoomError, LoomResult};
++use serde::Deserialize;
++use sqlx::PgPool;
++use std::collections::{BTreeMap, BTreeSet};
++use std::fs::{File, symlink_metadata};
++use std::io::Read;
++use std::os::unix::fs::MetadataExt;
++
++const LIMIT: u64 = 8192;
++
++#[derive(Debug, Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Policy {
++    version: u8,
++    grants: Vec<Grant>,
++}
++
++#[derive(Debug, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct Grant {
++    pub app: String,
++    module: String,
++    pub role: String,
++}
++
++fn policy_error() -> LoomError {
++    LoomError::Validation("Invalid managed app role policy".into())
++}
++
++fn words(value: &str) -> bool {
++    !value.is_empty()
++        && value.len() <= 100
++        && value.split(' ').all(|word| {
++            !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphanumeric())
++        })
++}
++
++fn parse(input: &[u8]) -> LoomResult<Vec<Grant>> {
++    let policy: Policy = serde_json::from_slice(input).map_err(|_| policy_error())?;
++    if policy.version != 1 || policy.grants.is_empty() || policy.grants.len() > 32 {
++        return Err(policy_error());
++    }
++    let mut names = BTreeSet::new();
++    for grant in &policy.grants {
++        let slug = &grant.app;
++        if slug.len() > 24
++            || !slug.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
++            || slug.split('_').any(str::is_empty)
++            || !slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
++            || matches!(slug.as_str(), "core" | "system")
++            || !words(&grant.module)
++            || matches!(grant.module.to_ascii_lowercase().as_str(), "core" | "system")
++            || !words(&grant.role)
++            || !grant.role.strip_prefix(&grant.module).is_some_and(|s| s.starts_with(' '))
++            || matches!(
++                grant.role.to_ascii_lowercase().as_str(),
++                "administrator" | "system manager" | "all" | "guest"
++                | "classdesk help desk requester" | "classdesk help desk agent"
++            )
++            || !names.insert(grant.role.to_ascii_lowercase())
++        {
++            return Err(policy_error());
++        }
++    }
++    Ok(policy.grants)
++}
++
++pub async fn verified_managed_roles(pool: &PgPool) -> LoomResult<BTreeMap<String, Grant>> {
++    let Some(path) = std::env::var_os("CLASSDESK_MANAGED_ROLE_POLICY_FILE") else {
++        return Ok(BTreeMap::new());
++    };
++    let target = pool.connect_options();
++    if std::env::var("CLASSDESK_LOCAL_DEMO").as_deref() != Ok("yes")
++        || std::env::var_os("CLASSDESK_MANAGED_BOOKING_FIXTURE").is_some()
++        || target.get_host() != "127.0.0.1"
++        || target.get_socket().is_some()
++        || target.get_username() != "classdesk_demo"
++        || !matches!(target.get_database(), Some("classdesk_demo" | "classdesk_demo_fresh"))
++    {
++        return Err(policy_error());
++    }
++    let owner = std::env::var_os("CLASSDESK_ADMIN_VERIFIER_FILE").ok_or_else(policy_error)?;
++    let owner = symlink_metadata(owner).map_err(|_| policy_error())?.uid();
++    if !std::path::Path::new(&path).is_absolute() {
++        return Err(policy_error());
++    }
++    let before = symlink_metadata(&path).map_err(|_| policy_error())?;
++    let allowed_file = |m: &std::fs::Metadata| {
++        m.is_file() && m.mode() & 0o777 == 0o600 && m.uid() == owner && m.len() <= LIMIT
++    };
++    if !allowed_file(&before) {
++        return Err(policy_error());
++    }
++    let file = File::open(path).map_err(|_| policy_error())?;
++    let after = file.metadata().map_err(|_| policy_error())?;
++    if !allowed_file(&after) || (after.dev(), after.ino()) != (before.dev(), before.ino()) {
++        return Err(policy_error());
++    }
++    let mut input = Vec::new();
++    file.take(LIMIT + 1).read_to_end(&mut input).map_err(|_| policy_error())?;
++    if input.len() > LIMIT as usize {
++        return Err(policy_error());
++    }
++    let grants = parse(&input)?;
++    let installed: serde_json::Value =
++        sqlx::query_scalar("SELECT value FROM \"__site_config\" WHERE key = 'installed_apps'")
++            .fetch_one(pool)
++            .await
++            .map_err(|_| policy_error())?;
++    let installed = installed.as_array().ok_or_else(policy_error)?;
++    for grant in &grants {
++        let mut apps = installed.iter().filter(|a| {
++            a.get("name").and_then(serde_json::Value::as_str) == Some(&grant.app)
++        });
++        let Some(app) = apps.next() else {
++            return Err(policy_error());
++        };
++        let owns_module = |a: &serde_json::Value| {
++            a.get("modules")
++                .and_then(serde_json::Value::as_array)
++                .is_some_and(|m| m.iter().any(|name| name.as_str() == Some(&grant.module)))
++        };
++        if apps.next().is_some() || !owns_module(app)
++            || installed.iter().filter(|a| owns_module(a)).count() != 1
++        {
++            return Err(policy_error());
++        }
++        let exists: bool = sqlx::query_scalar(
++            "SELECT EXISTS(SELECT 1 FROM role WHERE id=$1 AND role_name=$1 AND module=$2 AND is_custom=true)",
++        )
++        .bind(&grant.role)
++        .bind(&grant.module)
++        .fetch_one(pool)
++        .await
++        .map_err(|_| policy_error())?;
++        if !exists {
++            return Err(policy_error());
++        }
++    }
++    Ok(grants.into_iter().map(|grant| (grant.role.clone(), grant)).collect())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn only_distinct_namespaced_non_system_roles_are_accepted() {
++        let valid = br#"{"version":1,"grants":[{"app":"equipment_booking","module":"Equipment Booking","role":"Equipment Booking Clerk"}]}"#;
++        assert!(parse(valid).is_ok());
++        let valid = std::str::from_utf8(valid).unwrap();
++        for bad in [
++            valid.replace("Equipment Booking Clerk", "Administrator"),
++            valid.replace("equipment_booking", "system"),
++            valid.replace("Equipment Booking Clerk", "Support Clerk"),
++            valid.replace("\"version\":1", "\"version\":2"),
++            valid.replace("\"version\":1", "\"version\":1,\"version\":1"),
++            valid.replace("Clerk\"}]", "Clerk\"},{\"app\":\"other\",\"module\":\"Equipment Booking\",\"role\":\"Equipment Booking Clerk\"}]"),
++        ] {
++            assert!(parse(bad.as_bytes()).is_err());
++        }
++    }
++}
+diff --git a/crates/loom_core/src/db/migrate.rs b/crates/loom_core/src/db/migrate.rs
+index cece996..ec9507f 100644
 --- a/crates/loom_core/src/db/migrate.rs
 +++ b/crates/loom_core/src/db/migrate.rs
-@@ -12,25 +12,89 @@
+@@ -12,25 +12,89 @@ pub fn hash_password(password: &str) -> String {
      format!("{:x}", hasher.finalize())
  }
-
+ 
 -/// Verify a password against a stored hash.
 +pub fn managed_auth() -> bool {
 +    std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() == Ok("managed")
@@ -535,7 +734,7 @@
 +    }
      hash_password(password) == stored_hash
  }
-
+ 
  /// Closed loopback mode requires a pre-generated verifier; it is not password rotation.
  fn classdesk_admin_verifier() -> LoomResult<Option<String>> {
 -    if std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() != Ok("closed") {
@@ -558,10 +757,10 @@
      if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
          || digest == hash_password("admin") {
          return Err(fail());
-@@ -356,6 +420,27 @@
+@@ -356,6 +420,30 @@ pub async fn seed_admin_to_doctype_table(pool: &PgPool) -> LoomResult<()> {
          tracing::info!("Seeded Administrator into {}", user_table);
      } // end if !admin_exists
-
+ 
 +    if managed_auth() {
 +        let extra: bool = sqlx::query_scalar("SELECT count(*) <> 1 OR NOT COALESCE(bool_and(email = 'Administrator' AND enabled AND roles = '[\"Administrator\", \"System Manager\", \"All\"]'::jsonb), false) FROM \"__user\"")
 +            .fetch_one(pool).await.map_err(|_| LoomError::Validation("Cannot verify managed account storage".into()))?;
@@ -570,12 +769,15 @@
 +        ).fetch_all(pool).await.map_err(|_| LoomError::Validation("Cannot verify managed account storage".into()))?;
 +        let admin_roles = serde_json::json!(["Administrator", "System Manager", "All"]);
 +        let booking_fixture = managed_booking_fixture(pool);
++        let scoped = super::managed_roles::verified_managed_roles(pool).await?;
 +        if extra || invalid.iter().any(|(id, email, hash, enabled, roles)| {
 +            email.as_deref() != Some(id.as_str()) || !hash.as_deref().is_some_and(valid_managed_hash)
 +                || enabled.is_none() || if id == "Administrator" {
 +                    *enabled != Some(true) || roles.as_ref() != Some(&admin_roles)
 +                } else { !roles.as_ref().is_some_and(|r| r == &serde_json::json!(["ClassDesk Help Desk Requester"])
 +                    || r == &serde_json::json!(["ClassDesk Help Desk Agent"])
++                    || (id.ends_with("@example.test") && r.as_array().is_some_and(|roles|
++                        roles.len() == 1 && roles[0].as_str().is_some_and(|name| scoped.contains_key(name))))
 +                    || (booking_fixture && ((id == "clerk@example.test" && r == &serde_json::json!(["Equipment Booking Clerk"]))
 +                        || (id == "reviewer@example.test" && r == &serde_json::json!(["Equipment Booking Reviewer"]))))) }
 +        }) {
@@ -586,3 +788,15 @@
      // Seed default roles into Role DocType table
      let role_table = crate::doctype::meta::doctype_table_name("Role");
      let role_table_exists: bool = sqlx::query_scalar(
+diff --git a/crates/loom_core/src/db/mod.rs b/crates/loom_core/src/db/mod.rs
+index 04827c5..d9e452d 100644
+--- a/crates/loom_core/src/db/mod.rs
++++ b/crates/loom_core/src/db/mod.rs
+@@ -1,6 +1,7 @@
+ pub mod activity;
+ pub mod engine;
+ pub mod migrate;
++pub mod managed_roles;
+ pub mod pool;
+ pub mod query;
+ 

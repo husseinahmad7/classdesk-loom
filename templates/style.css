@@ -1,7 +1,7 @@
 :root{font:16px system-ui;color:#172638;background:#f3f7fd;line-height:1.5}*{box-sizing:border-box}
 main{max-width:53rem;margin:2rem auto;padding:0 1.1rem 2rem}h1{margin:.2rem 0;font-size:clamp(1.75rem,6vw,3rem)}.eyebrow{letter-spacing:.1em;color:#295dc0;font-size:.8rem;font-weight:700}
 form,#queue,#desk>.bar{background:white;padding:1rem;border:1px solid #d5e1f2;border-radius:.7rem;margin:1rem 0}
-label{display:block;margin:.7rem 0}input,textarea{display:block;width:100%;font:inherit;margin:.25rem 0;border:1px solid #7991aa;border-radius:.3rem;padding:.4rem}
+label{display:block;margin:.7rem 0}label[hidden]{display:none}input,textarea{display:block;width:100%;font:inherit;margin:.25rem 0;border:1px solid #7991aa;border-radius:.3rem;padding:.4rem}
 button{font:inherit;min-height:2.6rem;color:white;background:#164cac;border:0;border-radius:.35rem;padding:.3rem .8rem;cursor:pointer}button:disabled{opacity:.55;cursor:wait}
 .bar{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}.bar p,.bar h2{margin:0}
 #records{padding:0;list-style:none}#records li{border-top:1px solid #d5e1f2;padding:.8rem 0;overflow-wrap:anywhere}

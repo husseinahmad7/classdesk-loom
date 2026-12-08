@@ -52,5 +52,9 @@ before="$(sha256sum "$loom_cli" | cut -d' ' -f1)"
 printf 'Loom commit: %s\nCargo executable: %s\nCLI sha256 before proof: %s\n' "$pin" "$loom_cli" "$before"
 "$root/scripts/e2e_managed_auth.sh" "$upstream" "$loom_cli"
 "$root/scripts/e2e_two_apps.sh" "$upstream" "$loom_cli"
+if [[ "${CLASSDESK_VERIFY_OPERATOR_BROWSER:-}" == yes ]]; then
+    PYTHONDONTWRITEBYTECODE=1 python3 "$root/tests/test_stage_desks.py"
+    CLASSDESK_TEST_OPERATOR_ROLES=yes CLASSDESK_TEST_COMBINED_DESKS=yes CLASSDESK_TEST_COMBINED_BROWSER=yes         "$root/scripts/e2e_two_apps.sh" "$upstream" "$loom_cli"
+fi
 [[ "$(sha256sum "$loom_cli" | cut -d' ' -f1)" == "$before" ]]
 echo "PASS the newly built absolute CLI artifact completed the proof unchanged"

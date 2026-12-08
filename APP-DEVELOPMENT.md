@@ -70,3 +70,33 @@ workflow tests. Upgrade migrations for customized apps, multi-tenancy, and
 production hosting are not covered. This version's pinned runtime has open
 signup and a default demo admin; never expose it publicly or use real records.
 The Frappe-style converter remains a different, fail-closed schema-only tool.
+
+### Serve two generated desks on one local origin
+
+After preparing the two generated apps in one disposable project and installing
+their existing fixtures, the same patched loopback runtime can serve both desks:
+
+```bash
+./scripts/app-runtime.sh serve-desks "$site" classdesk_helpdesk "$loom_checkout" "$loom_cli" equipment_booking
+```
+
+Open the root to choose a desk, or go to
+`/desks/classdesk_helpdesk/index.html` and
+`/desks/equipment_booking/index.html` directly. Only the four generated public
+frontend files from each desk are staged. The API, session, and permissions
+remain on the same origin. A frontend link does not grant record access. This
+requires desks generated with relative asset paths; regenerate an older demo
+into a new directory instead of overwriting customized assets.
+
+The combined browser harness is opt-in:
+
+```bash
+CLASSDESK_TEST_OPERATOR_ROLES=yes CLASSDESK_TEST_COMBINED_DESKS=yes \
+  CLASSDESK_TEST_COMBINED_BROWSER=yes \
+  ./scripts/e2e_two_apps.sh "$loom_checkout" "$loom_cli"
+```
+
+This version provisions the two Booking accounts through the managed CLI and
+uses no test fixture bypass for those accounts. The default script still runs
+the older fixture case as a regression. Both are local demonstrations, not
+production setup. See [app role policy](MANAGED-AUTH.md#optional-operator-policy-for-app-scoped-roles).
