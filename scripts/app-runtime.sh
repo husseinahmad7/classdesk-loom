@@ -20,7 +20,7 @@ case "${CLASSDESK_LOCAL_AUTH:-}" in
         if [[ "$CLASSDESK_LOCAL_AUTH" == managed ]]; then
             [[ "$slug" == classdesk_helpdesk ]] &&
                 git -C "$upstream" apply --reverse --check "$root/runtime-patches/managed-local-auth.patch" 2>/dev/null &&
-                "$cli" local-account --help >/dev/null || {
+                "$cli" local-account rotate-password --help >/dev/null || {
                     echo "Managed auth needs the documented patched Help Desk runtime." >&2; exit 2;
                 }
         else

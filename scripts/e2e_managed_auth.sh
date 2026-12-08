@@ -66,7 +66,7 @@ export CLASSDESK_ADMIN_VERIFIER_FILE="$tmp/admin.phc"
 python3 - "$tmp" <<'PYSECRET'
 import os, secrets, sys
 from pathlib import Path
-for name in ("admin", "a", "b", "agent"):
+for name in ("admin", "a", "a-new", "b", "agent"):
     fd=os.open(Path(sys.argv[1])/name, os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o600)
     with os.fdopen(fd,"w") as f: f.write(secrets.token_urlsafe(32))
 PYSECRET

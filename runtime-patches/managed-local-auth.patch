@@ -93,18 +93,80 @@
          sqlx::query_scalar("SELECT roles FROM \"__user\" WHERE email = $1 AND enabled = TRUE")
 --- a/crates/loom_api/src/routes/auth.rs
 +++ b/crates/loom_api/src/routes/auth.rs
-@@ -42,7 +42,9 @@
+@@ -8,7 +8,7 @@ use serde::Deserialize;
+ use serde_json::{json, Value};
+ use uuid::Uuid;
+
+-use loom_core::db::migrate::{hash_password, verify_password};
++use loom_core::db::migrate::{hash_password, managed_auth, verify_password};
+
+ use crate::server::AppState;
+
+@@ -42,7 +42,12 @@ pub async fn login(
          ));
      }
 
 -    if !verify_password(&body.password, &password_hash) {
 +    let password = body.password;
-+    let verified = tokio::task::spawn_blocking(move || verify_password(&password, &password_hash)).await.unwrap_or(false);
++    let expected_hash = managed_auth().then(|| password_hash.clone());
++    let verified = tokio::task::spawn_blocking(move || verify_password(&password, &password_hash))
++        .await
++        .unwrap_or(false);
 +    if !verified {
          return Err((
              StatusCode::UNAUTHORIZED,
              Json(json!({"error": "Invalid email or password"})),
-@@ -239,6 +241,8 @@
+@@ -53,20 +58,42 @@ pub async fn login(
+     let sid = Uuid::new_v4().to_string();
+     let expires_hours = 24 * 7; // 7 days
+
+-    sqlx::query(
++    let insert = sqlx::query(
+         "INSERT INTO \"__session\" (sid, user_email, expires) VALUES ($1, $2, NOW() + $3 * INTERVAL '1 hour')",
+     )
+     .bind(&sid)
+     .bind(&email)
+-    .bind(expires_hours as i32)
+-    .execute(&state.pool)
+-    .await
+-    .map_err(|e| {
++    .bind(expires_hours as i32);
++
++    let session_error = |_| {
+         (
+             StatusCode::INTERNAL_SERVER_ERROR,
+-            Json(json!({"error": e.to_string()})),
++            Json(json!({"error": "Could not create session"})),
+         )
+-    })?;
++    };
++    if let Some(expected_hash) = expected_hash {
++        // Serialize session issuance with credential changes. Verification itself
++        // stays outside the transaction, so expensive hashing holds no row lock.
++        let mut tx = state.pool.begin().await.map_err(session_error)?;
++        let current: Option<String> = sqlx::query_scalar(
++            "SELECT id FROM \"user\" WHERE id = $1 AND email = $1 AND enabled = true AND password_hash = $2 FOR UPDATE",
++        )
++        .bind(&email)
++        .bind(expected_hash)
++        .fetch_optional(&mut *tx)
++        .await
++        .map_err(session_error)?;
++        if current.is_none() {
++            return Err((
++                StatusCode::UNAUTHORIZED,
++                Json(json!({"error": "Invalid email or password"})),
++            ));
++        }
++        insert.execute(&mut *tx).await.map_err(session_error)?;
++        tx.commit().await.map_err(session_error)?;
++    } else {
++        insert.execute(&state.pool).await.map_err(session_error)?;
++    }
+
+     // Set cookie
+     let cookie = format!(
+@@ -239,6 +266,8 @@ async fn lookup_user(
          return Some((id, password_hash, full_name, enabled, roles));
      }
 
@@ -208,9 +270,9 @@
              post(|| async { axum::http::StatusCode::NOT_FOUND }),
 --- /dev/null
 +++ b/crates/loom_cli/src/commands/local_account.rs
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,156 @@
 +use clap::{Args, Subcommand};
-+use loom_core::db::migrate::{managed_auth, managed_hash, seed_admin_to_doctype_table};
++use loom_core::db::migrate::{managed_auth, managed_hash, seed_admin_to_doctype_table, verify_password};
 +use std::{
 +    io::{Read, Write},
 +    os::unix::fs::OpenOptionsExt,
@@ -231,6 +293,8 @@
 +    Add { email: String, role: String },
 +    /// Disable a managed account and revoke its sessions.
 +    Disable { email: String },
++    /// Replace a managed account password from stdin and revoke its sessions.
++    RotatePassword { email: String },
 +}
 +
 +fn password() -> anyhow::Result<String> {
@@ -323,6 +387,35 @@
 +                .execute(&mut *tx)
 +                .await?;
 +            anyhow::ensure!(result.rows_affected() == 1, "Managed identity not found");
++            sqlx::query("DELETE FROM \"__session\" WHERE user_email=$1")
++                .bind(email)
++                .execute(&mut *tx)
++                .await?;
++        }
++        Action::RotatePassword { email } => {
++            anyhow::ensure!(
++                email_ok(&email),
++                "Use a lowercase synthetic @example.test address"
++            );
++            let replacement = password()?;
++            let current: Option<String> = sqlx::query_scalar(
++                "SELECT password_hash FROM \"user\" WHERE id=$1 AND email=$1 AND enabled=true FOR UPDATE",
++            )
++            .bind(&email)
++            .fetch_optional(&mut *tx)
++            .await?;
++            let current = current.ok_or_else(|| anyhow::anyhow!("Enabled managed identity not found"))?;
++            anyhow::ensure!(!verify_password(&replacement, &current), "Use a different password");
++            let hash = managed_hash(&replacement)?;
++            let result = sqlx::query(
++                "UPDATE \"user\" SET password_hash=$2 WHERE id=$1 AND email=$1 AND enabled=true",
++            )
++            .bind(&email)
++            .bind(hash)
++            .execute(&mut *tx)
++            .await
++            .map_err(|_| anyhow::anyhow!("Could not rotate managed password"))?;
++            anyhow::ensure!(result.rows_affected() == 1, "Enabled managed identity not found");
 +            sqlx::query("DELETE FROM \"__session\" WHERE user_email=$1")
 +                .bind(email)
 +                .execute(&mut *tx)

@@ -129,3 +129,16 @@ Loom is pinned to 08d59c2af7a20b5c3bd80c33650f75b92a6face3.
 - Checked the GitHub workflow definition and the official PostgreSQL source
   checksum. The local run used installed 17.12 binaries; the new workflow's
   source compilation and hosted execution have not yet been run.
+
+## Managed account password lifecycle
+
+The local managed-auth proof on disposable PostgreSQL 17.12 ran the real
+Help Desk HTTP routes with a fresh Rust 1.94.0 Loom build. One enabled
+synthetic requester rotated their password: the old session and password
+stopped working, the new login retained its owner-scoped ticket, and a second
+requester's existing session continued to work. Restart retained the new
+password, roles, ticket state, and the other account's later disabled state.
+The command rejected a reused password, a missing requester, a disabled
+requester, and the bootstrap administrator. No real users or hosted
+instances were used. This is not an administrator recovery or production
+deployment proof.

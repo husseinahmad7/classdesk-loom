@@ -63,8 +63,18 @@ After normal Help Desk install, `loom_cli local-account add ADDRESS requester`
 from a password on stdin. It checks the installed role fixture, rejects a
 duplicate without changing privileges, and writes a single canonical User
 DocType row. `loom_cli local-account disable ADDRESS` disables that identity
-and deletes its sessions in one transaction. It does not support role changes,
-self-service signup or password rotation.
+and deletes its sessions in one transaction.
+
+Use `loom_cli local-account rotate-password ADDRESS` to replace an enabled
+synthetic requester or agent's password. Supply a different password through
+stdin, just as for account creation. The command updates the verifier and
+revokes that user's existing sessions in one transaction. It does not change
+roles, enable a disabled account, or rotate the bootstrap administrator.
+Managed sign-in rechecks the verified credential under the same database
+row lock before issuing a session, so a password that changed during a sign-in
+attempt cannot create a later session. The proof checks rotation while the
+loopback app is running and rechecks old/new credentials after restart.
+There is still no self-service signup or recovery.
 
 Managed account and administrator verifiers use Argon2id with 19 MiB, two
 iterations, parallelism one and independent 128-bit salts. Argon2id PHCs fit
