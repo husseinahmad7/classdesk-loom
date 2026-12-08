@@ -93,3 +93,36 @@ Other upstream surfaces (e.g. plugin/script execution, default middleware,
 account recovery, rate limits, TLS outside loopback and a wider authorization
 audit) are not a production contract. No real users, hosted systems, rollout,
 or pre-existing account conversion are part of this proof.
+
+## Two-app native upgrade proof
+
+This disposable test uses the same PostgreSQL installation for Help Desk v1 and
+Equipment Booking. It upgrades only Help Desk source to v2 and runs the normal
+site-wide Loom migration, not an app-scoped database command. Before any new
+v2 writes it compares the sibling's exact source (including version), table
+identity, columns, indexes, constraints, full records and role state. Both
+apps' new HTTP writes must then survive another restart. The HTTP checks use
+separate managed requester, agent, clerk and reviewer credentials and verify
+cross-workflow denials. Only one browser desk is mounted (Help Desk); the
+Equipment Booking workflow is exercised through native HTTP resources.
+
+The existing managed launcher rejects booking roles by default, and the
+normal provisioning command still only issues Help Desk roles. The test
+uses a narrowly scoped extension in `runtime-patches/managed-local-auth.patch`.
+Its extra role mapping is intentionally test-only: an explicit
+`CLASSDESK_MANAGED_BOOKING_FIXTURE=yes` and the disposable loopback database
+`classdesk_demo_fresh` with the `classdesk_demo` DB user allows just two exact synthetic identity/role pairs
+installed by the proof. Only the test seeds these roles in PostgreSQL before
+login. The server must reject them without opt-in and reject a different database and a swapped role
+even with opt-in. It does not expose a production account provisioner or
+change auth defaults. Public signup and default admin password remain closed.
+
+`scripts/verify_managed_auth.sh /absolute/path/to/new-work-dir` runs the
+existing managed credential regression and the native two-app proof on the
+same fresh patched binary. If a freshly compiled pinned binary already
+contains the fixture patch, run the focused proof directly:
+
+```bash
+PGBIN=/absolute/path/to/postgresql-17.12/bin \
+  scripts/e2e_two_apps.sh /absolute/path/to/patched-loom /absolute/path/to/loom_cli
+```

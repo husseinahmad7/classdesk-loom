@@ -465,13 +465,29 @@
  async-trait.workspace = true
 --- a/crates/loom_core/src/db/migrate.rs
 +++ b/crates/loom_core/src/db/migrate.rs
-@@ -12,25 +12,73 @@
+@@ -12,25 +12,89 @@
      format!("{:x}", hasher.finalize())
  }
 
 -/// Verify a password against a stored hash.
 +pub fn managed_auth() -> bool {
 +    std::env::var("CLASSDESK_LOCAL_AUTH").as_deref() == Ok("managed")
++}
++
++// Opt-in for the disposable two-app proof only. This does not provision new roles.
++fn managed_booking_fixture(pool: &PgPool) -> bool {
++    if std::env::var("CLASSDESK_MANAGED_BOOKING_FIXTURE").as_deref() != Ok("yes")
++        || std::env::var("CLASSDESK_LOCAL_DEMO").as_deref() != Ok("yes")
++    {
++        return false;
++    }
++    // Inspect the actual connection options, not a possibly overridden DATABASE_URL.
++    let target = pool.connect_options();
++    target.get_host() == "127.0.0.1"
++        && target.get_port() > 0
++        && target.get_socket().is_none()
++        && target.get_username() == "classdesk_demo"
++        && target.get_database() == Some("classdesk_demo_fresh")
 +}
 +
 +pub fn closed_auth() -> bool {
@@ -542,11 +558,10 @@
      if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
          || digest == hash_password("admin") {
          return Err(fail());
-@@ -355,6 +403,24 @@
-
+@@ -356,6 +420,27 @@
          tracing::info!("Seeded Administrator into {}", user_table);
      } // end if !admin_exists
-+
+
 +    if managed_auth() {
 +        let extra: bool = sqlx::query_scalar("SELECT count(*) <> 1 OR NOT COALESCE(bool_and(email = 'Administrator' AND enabled AND roles = '[\"Administrator\", \"System Manager\", \"All\"]'::jsonb), false) FROM \"__user\"")
 +            .fetch_one(pool).await.map_err(|_| LoomError::Validation("Cannot verify managed account storage".into()))?;
@@ -554,16 +569,20 @@
 +            "SELECT id, email, password_hash, enabled, roles_json FROM \"user\""
 +        ).fetch_all(pool).await.map_err(|_| LoomError::Validation("Cannot verify managed account storage".into()))?;
 +        let admin_roles = serde_json::json!(["Administrator", "System Manager", "All"]);
++        let booking_fixture = managed_booking_fixture(pool);
 +        if extra || invalid.iter().any(|(id, email, hash, enabled, roles)| {
 +            email.as_deref() != Some(id.as_str()) || !hash.as_deref().is_some_and(valid_managed_hash)
 +                || enabled.is_none() || if id == "Administrator" {
 +                    *enabled != Some(true) || roles.as_ref() != Some(&admin_roles)
 +                } else { !roles.as_ref().is_some_and(|r| r == &serde_json::json!(["ClassDesk Help Desk Requester"])
-+                    || r == &serde_json::json!(["ClassDesk Help Desk Agent"])) }
++                    || r == &serde_json::json!(["ClassDesk Help Desk Agent"])
++                    || (booking_fixture && ((id == "clerk@example.test" && r == &serde_json::json!(["Equipment Booking Clerk"]))
++                        || (id == "reviewer@example.test" && r == &serde_json::json!(["Equipment Booking Reviewer"]))))) }
 +        }) {
 +            return Err(LoomError::Validation("Unsupported managed account storage; use a fresh disposable database".into()));
 +        }
 +    }
-
++
      // Seed default roles into Role DocType table
      let role_table = crate::doctype::meta::doctype_table_name("Role");
+     let role_table_exists: bool = sqlx::query_scalar(

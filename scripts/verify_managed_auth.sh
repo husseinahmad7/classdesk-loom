@@ -51,5 +51,6 @@ PY
 before="$(sha256sum "$loom_cli" | cut -d' ' -f1)"
 printf 'Loom commit: %s\nCargo executable: %s\nCLI sha256 before proof: %s\n' "$pin" "$loom_cli" "$before"
 "$root/scripts/e2e_managed_auth.sh" "$upstream" "$loom_cli"
+"$root/scripts/e2e_two_apps.sh" "$upstream" "$loom_cli"
 [[ "$(sha256sum "$loom_cli" | cut -d' ' -f1)" == "$before" ]]
 echo "PASS the newly built absolute CLI artifact completed the proof unchanged"
