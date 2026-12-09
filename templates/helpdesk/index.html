@@ -25,10 +25,15 @@
 </select></label>
 <button id="handoff-local" type="button">Draft locally</button>
 <button id="handoff-provider" type="button" hidden>Send selected fields to AI</button>
-<p id="handoff-disclosure" hidden>AI drafting sends the selected fields to this installation’s configured provider. Remove sensitive information first. Review any generated text before using it.</p>
+<p id="handoff-disclosure" hidden>AI drafting sends the selected ticket fields, not the editable draft, to this installation’s configured provider. Remove sensitive text from those fields or uncheck them before sending.</p>
 <p id="handoff-status" role="status"></p>
 <label id="handoff-result" hidden>Handoff draft<textarea id="handoff-text" maxlength="4000" dir="auto" rows="5"></textarea></label>
 <button id="handoff-copy" type="button" hidden>Copy draft</button>
+<div id="handoff-review" hidden>
+<label>AI suggestion<textarea id="handoff-suggestion" dir="auto" rows="5" readonly></textarea></label>
+<button id="handoff-apply" type="button">Use suggestion</button>
+<button id="handoff-discard" type="button">Discard suggestion</button>
+</div>
 </details>
 <button>Open ticket</button></form>
 <section id="queue" hidden><div class="bar"><h2 id="queue-title">Tickets</h2><button id="refresh">Refresh</button></div><ul id="records"></ul></section>

@@ -55,15 +55,29 @@ async function records() {
 const HANDOFF_PATH = "/api/classdesk/handoff/v1";
 const PROVIDER_OUTPUT_LIMIT = 4000, PROVIDER_BYTES_LIMIT = 32768;
 let handoffGeneration = 0, handoffRequest;
-function clearHandoff() {
+function clearSuggestion() {
+  by("handoff-suggestion").value = "";
+  by("handoff-review").hidden = true;
+}
+function restartHandoffRequest() {
   handoffGeneration += 1;
   handoffRequest?.abort();
   handoffRequest = undefined;
+  clearSuggestion();
+  by("handoff-provider").disabled = false;
+  by("handoff-status").textContent = "";
+}
+function clearHandoff() {
+  restartHandoffRequest();
   by("handoff-text").value = "";
   by("handoff-text").removeAttribute("lang");
   by("handoff-result").hidden = by("handoff-copy").hidden = true;
-  by("handoff-provider").disabled = false;
-  by("handoff-status").textContent = "";
+}
+function showHandoffDraft(draft, language) {
+  by("handoff-text").value = draft;
+  if (language) by("handoff-text").lang = language;
+  else by("handoff-text").removeAttribute("lang");
+  by("handoff-result").hidden = by("handoff-copy").hidden = false;
 }
 // Text limits are UTF-16 units. Move a cutoff back one unit if it
 // lands between the high and low surrogates of a single code point.
@@ -126,7 +140,8 @@ async function providerDraft(fields, signal) {
 }
 async function draftHandoff(useProvider) {
   if (!has(config.requester) || (useProvider && config.handoffProvider !== "same-origin-v1")) return;
-  clearHandoff();
+  if (useProvider) restartHandoffRequest();
+  else clearHandoff();
   const generation = handoffGeneration, fields = handoffFields();
   if (!Object.keys(fields).length) {
     by("handoff-status").textContent = "Select at least one field with text.";
@@ -144,12 +159,19 @@ async function draftHandoff(useProvider) {
       draft = await providerDraft(fields, request.signal);
     } else draft = localDraft(fields, localLanguage);
     if (generation !== handoffGeneration) return;
-    by("handoff-text").value = draft;
-    if (!useProvider) by("handoff-text").lang = localLanguage;
-    by("handoff-status").textContent = useProvider ? "AI draft ready. Review it before copying." : "Local draft ready. No network request was made.";
-    by("handoff-result").hidden = by("handoff-copy").hidden = false;
+    if (useProvider) {
+      by("handoff-suggestion").value = draft;
+      by("handoff-apply").textContent = by("handoff-result").hidden ? "Use suggestion" : "Replace draft with suggestion";
+      by("handoff-review").hidden = false;
+      by("handoff-status").textContent = "AI suggestion ready. Review it before using it.";
+    } else {
+      showHandoffDraft(draft, localLanguage);
+      by("handoff-status").textContent = "Local draft ready. No network request was made.";
+    }
   } catch {
-    if (generation === handoffGeneration) by("handoff-status").textContent = "AI draft unavailable. Try Draft locally.";
+    if (generation === handoffGeneration) by("handoff-status").textContent = by("handoff-result").hidden
+      ? "AI draft unavailable. Try Draft locally."
+      : "AI draft unavailable. Your draft is unchanged.";
   } finally {
     clearTimeout(timeout);
     if (generation === handoffGeneration) {
@@ -162,11 +184,23 @@ function setupHandoff() {
   const enabled = config.handoffProvider === "same-origin-v1";
   by("handoff-provider").hidden = by("handoff-disclosure").hidden = !enabled;
   by("create").addEventListener("input", (event) => {
-    if (event.target !== by("handoff-text")) clearHandoff();
+    if (event.target !== by("handoff-text") && event.target !== by("handoff-suggestion")) clearHandoff();
   });
   by("handoff-language").addEventListener("change", clearHandoff);
   by("handoff-local").addEventListener("click", () => void draftHandoff(false));
   by("handoff-provider").addEventListener("click", () => void draftHandoff(true));
+  by("handoff-apply").addEventListener("click", () => {
+    if (by("handoff-review").hidden) return;
+    showHandoffDraft(by("handoff-suggestion").value);
+    clearSuggestion();
+    by("handoff-text").focus();
+    by("handoff-status").textContent = "Suggestion applied to the draft.";
+  });
+  by("handoff-discard").addEventListener("click", () => {
+    clearSuggestion();
+    by("handoff-provider").focus();
+    by("handoff-status").textContent = "Suggestion discarded.";
+  });
   by("handoff-copy").addEventListener("click", async () => {
     const generation = handoffGeneration;
     try {

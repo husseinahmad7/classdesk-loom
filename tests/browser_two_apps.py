@@ -84,8 +84,10 @@ def handoff(page):
             route.fulfill(json={"version": 1, "draft": "<img src=x onerror=alert(1)> · مقترح"})
         elif len(calls) == 2:
             route.fulfill(json={"version": 1, "draft": "x" * 33000})
-        else:
+        elif len(calls) in (3, 4):
             route.fulfill(status=503, json={"error": "synthetic outage"})
+        else:
+            route.fulfill(json={"version": 1, "draft": "صياغة مقترحة"})
 
     page.route(config_url, enable)
     page.route(provider_url, adapter)
@@ -96,6 +98,9 @@ def handoff(page):
     expect(page.get_by_text("AI drafting sends", exact=False)).to_be_visible()
     page.get_by_label("Local draft language").select_option("ar")
     page.get_by_role("button", name="Send selected fields to AI").click()
+    expect(page.get_by_label("AI suggestion")).to_have_value("<img src=x onerror=alert(1)> · مقترح")
+    expect(page.get_by_label("Handoff draft")).to_be_hidden()
+    page.get_by_role("button", name="Use suggestion", exact=True).click()
     expect(page.get_by_label("Handoff draft")).to_have_value("<img src=x onerror=alert(1)> · مقترح")
     assert page.locator("#handoff img").count() == 0
     assert calls == [{"version": 1, "fields": {"subject": "Only this subject"}}]
@@ -108,12 +113,55 @@ def handoff(page):
     expect(page.get_by_role("status").filter(has_text="AI draft unavailable")).to_be_visible()
     page.get_by_role("button", name="Draft locally").click()
     expect(page.get_by_label("Handoff draft")).to_be_visible()
-    assert len(calls) == 3 and page.get_by_role("listitem").count() == initial_count
+    edited = "تنقيح المرسل قبل النسخ · 🙂"
+    page.get_by_label("Handoff draft").fill(edited)
+    page.get_by_role("button", name="Send selected fields to AI").click()
+    expect(page.get_by_role("status").filter(has_text="Your draft is unchanged")).to_be_visible()
+    expect(page.get_by_label("Handoff draft")).to_have_value(edited)
+    page.get_by_role("button", name="Copy draft").click()
+    expect(page.get_by_role("status").filter(has_text="Draft copied")).to_be_visible()
+    assert page.evaluate("navigator.clipboard.readText()") == edited
+    page.get_by_role("button", name="Send selected fields to AI").click()
+    expect(page.get_by_label("AI suggestion")).to_have_value("صياغة مقترحة")
+    expect(page.get_by_label("Handoff draft")).to_have_value(edited)
+    page.get_by_role("button", name="Discard suggestion").click()
+    expect(page.get_by_label("AI suggestion")).to_be_hidden()
+    expect(page.get_by_label("Handoff draft")).to_have_value(edited)
+    page.get_by_role("button", name="Send selected fields to AI").click()
+    expect(page.get_by_label("AI suggestion")).to_have_value("صياغة مقترحة")
+    page.get_by_role("button", name="Replace draft with suggestion").click()
+    expect(page.get_by_label("Handoff draft")).to_have_value("صياغة مقترحة")
+    assert len(calls) == 6 and page.get_by_role("listitem").count() == initial_count
+    assert calls[3] == calls[4] == calls[5] == calls[1]  # No hand-edited output sent.
+    print("PASS provider failure preserves the edited draft; AI replacement requires a choice", flush=True)
     assert calls[1] == {"version": 1, "fields": {"subject": "Only this subject", "details": "س" * 1999}}
-    print("PASS Arabic handoff: template, clipboard and UTF-16 boundaries in local and adapter mode", flush=True)
+    # Simulate an adapter whose completion arrives despite cancellation.
+    page.evaluate("""() => {
+        const original = window.fetch;
+        window.fetch = (url, opts) => url === "/api/classdesk/handoff/v1"
+            ? new Promise(resolve => {
+                window.finishHandoff = () => resolve(new Response(JSON.stringify({version: 1, draft: "stale"}), {
+                    headers: {"Content-Type": "application/json"}
+                }));
+            })
+            : original(url, opts);
+    }""")
+    send = page.get_by_role("button", name="Send selected fields to AI")
+    send.click()
+    expect(send).to_be_disabled()
+    page.get_by_label("Subject", exact=True).fill("Changed while waiting")
+    page.evaluate("window.finishHandoff()")
+    expect(send).to_be_enabled()
+    expect(page.get_by_label("AI suggestion")).to_be_hidden()
+    assert page.locator("#handoff-suggestion").input_value() == ""
+    send.click()
+    expect(send).to_be_disabled()
     page.get_by_role("button", name="Sign out").click()
     expect(page.get_by_role("button", name="Draft locally")).to_be_hidden()
+    page.evaluate("window.finishHandoff()")
     assert page.locator("#handoff-text").input_value() == ""
+    assert page.locator("#handoff-suggestion").input_value() == ""
+    print("PASS Arabic handoff: edits, explicit review, clipboard, Unicode limits and stale responses", flush=True)
     page.unroute(config_url, enable)
     page.unroute(provider_url, adapter)
 

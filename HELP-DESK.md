@@ -97,7 +97,10 @@ trusted, authenticated server-side adapter and then set
 `desk/config.json` before staging frontend assets. Do not expose keys in this
 public file. When enabled, users still have to explicitly press **Send selected
 fields to AI** each time. **Draft locally** remains available. The integration
-point is fixed; untrusted URLs in configuration are not accepted.
+point is fixed; untrusted URLs in configuration are not accepted. The adapter
+receives the selected ticket fields, not edits made in the draft. Provider
+failure leaves an existing draft copyable. A successful response stays in a
+separate preview until the user applies it or discards it.
 
 - Route: `POST /api/classdesk/handoff/v1` on the same origin. Authenticate the
   Loom session and enforce the Help Desk requester role on the server. Reject
