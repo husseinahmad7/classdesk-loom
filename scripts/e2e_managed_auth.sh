@@ -90,12 +90,33 @@ start() {
     return 1
 }
 stop() { kill "$loom_pid"; wait "$loom_pid" 2>/dev/null || true; loom_pid=''; }
+unset CLASSDESK_HANDOFF_REFERENCE
 start
+if [[ "${CLASSDESK_VERIFY_REFERENCE:-}" == yes ]]; then
+    python3 "$root/tests/reference_handoff.py" "$base" "$tmp" off
+fi
 python3 "$root/tests/managed_auth_http.py" "$base" create "$tmp" "$loom_cli"
 stop
 start
 python3 "$root/tests/managed_auth_http.py" "$base" restart "$tmp" "$loom_cli"
 stop
+if [[ "${CLASSDESK_VERIFY_REFERENCE:-}" == yes ]]; then
+    python3 - "$tmp/auth/apps/classdesk_helpdesk/desk/config.json" <<'PYCONFIG'
+import json
+from pathlib import Path
+import sys
+config = Path(sys.argv[1])
+data = json.loads(config.read_text())
+assert data["handoffProvider"] is None
+data["handoffProvider"] = "same-origin-v1"
+config.write_text(json.dumps(data))
+PYCONFIG
+    export CLASSDESK_HANDOFF_REFERENCE=1
+    start
+    python3 "$root/tests/reference_handoff.py" "$base" "$tmp" on
+    stop
+    unset CLASSDESK_HANDOFF_REFERENCE
+fi
 result="$("$pgbin/psql" -h 127.0.0.1 -p "$pg_port" -U classdesk_demo -d classdesk_demo -At -v ON_ERROR_STOP=1 <<'SQL'
 SELECT
     (SELECT count(*) FROM "__user") = 1

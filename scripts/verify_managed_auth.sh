@@ -21,7 +21,7 @@ export PGBIN="${PGBIN:-$(pg_config --bindir)}"
 }
 git clone --quiet --no-checkout https://github.com/shridarpatil/loom.git "$upstream"
 git -C "$upstream" checkout --quiet --detach "$pin"
-for patch in disable-realtime closed-local-auth managed-local-auth; do
+for patch in disable-realtime closed-local-auth managed-local-auth reference-handoff; do
     git -C "$upstream" apply --check "$root/runtime-patches/$patch.patch"
     git -C "$upstream" apply "$root/runtime-patches/$patch.patch"
 done
@@ -50,7 +50,7 @@ PY
 )"
 before="$(sha256sum "$loom_cli" | cut -d' ' -f1)"
 printf 'Loom commit: %s\nCargo executable: %s\nCLI sha256 before proof: %s\n' "$pin" "$loom_cli" "$before"
-"$root/scripts/e2e_managed_auth.sh" "$upstream" "$loom_cli"
+CLASSDESK_VERIFY_REFERENCE=yes "$root/scripts/e2e_managed_auth.sh" "$upstream" "$loom_cli"
 "$root/scripts/e2e_two_apps.sh" "$upstream" "$loom_cli"
 if [[ "${CLASSDESK_VERIFY_OPERATOR_BROWSER:-}" == yes ]]; then
     (

@@ -119,7 +119,19 @@ separate preview until the user applies it or discards it.
   `Cache-Control: no-store`, and no credentials. Keep text out of routine logs.
   The UI rejects redirects, bounds response bytes to 32 KiB, times out after
   12 seconds, and renders text only. It never submits or applies the draft.
-- No external adapter, model, or provider credentials are bundled. The Chromium
-  smoke exercises the contract using a synthetic intercepted response against
-  the real signed-in desk; it does not certify any third-party model or the
-  security of an operator-supplied adapter.
+### Managed loopback reference adapter
+
+The `reference-handoff.patch` adds a deterministic local provider to the
+pinned Loom runtime. It does not call an AI model or send data elsewhere.
+The route and the browser switch are off by default. The managed proof
+builds the runtime, verifies the default-off route, then enables it in the
+disposable loopback desk with `CLASSDESK_HANDOFF_REFERENCE=1` and sets
+`handoffProvider` to `same-origin-v1` in that fixture’s `desk/config.json`.
+
+The reference route uses the existing managed session, requires the Help
+Desk requester role and exact loopback origin, and caps inputs and
+requests. The rate budget is in memory for this single local process. It
+is an example provider integration, not a hosted or production service.
+Nothing is written to a ticket or saved by the provider. No external
+model or credentials are bundled. See `scripts/verify_managed_auth.sh` for
+the reproducible proof.

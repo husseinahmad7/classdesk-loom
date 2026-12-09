@@ -1,0 +1,205 @@
+diff --git a/crates/loom_api/src/lib.rs b/crates/loom_api/src/lib.rs
+index 8c67112..28b97a0 100644
+--- a/crates/loom_api/src/lib.rs
++++ b/crates/loom_api/src/lib.rs
+@@ -7,3 +7,4 @@ pub mod server;
+ 
+ pub use cache::AppCache;
+ pub use server::{build_router, AppState};
++mod classdesk_handoff;
+diff --git a/crates/loom_api/src/classdesk_handoff.rs b/crates/loom_api/src/classdesk_handoff.rs
+new file mode 100644
+index 0000000..268ca47
+--- /dev/null
++++ b/crates/loom_api/src/classdesk_handoff.rs
+@@ -0,0 +1,158 @@
++// crates/loom_api/src/classdesk_handoff.rs
++use std::{
++    collections::HashMap,
++    sync::Mutex,
++    time::{Duration, Instant},
++};
++
++use axum::{
++    extract::{DefaultBodyLimit, Extension},
++    http::{header, HeaderMap, HeaderValue, StatusCode},
++    response::{IntoResponse, Response},
++    routing::post,
++    Json, Router,
++};
++use loom_core::context::RequestContext;
++use serde::Deserialize;
++
++const REQUESTER: &str = "ClassDesk Help Desk Requester";
++const AUTH_WINDOW: Duration = Duration::from_secs(60);
++const WINDOW_LIMIT: u8 = 10;
++const MAX_ACTIVE_USERS: usize = 256;
++
++struct Budget {
++    since: Instant,
++    requests: HashMap<String, u8>,
++}
++struct Reference {
++    origin: HeaderValue,
++    budget: Mutex<Budget>,
++}
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Payload {
++    version: u8,
++    fields: Fields,
++}
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Fields {
++    subject: Option<String>,
++    details: Option<String>,
++}
++
++impl Reference {
++    fn take(&self, user: &str) -> bool {
++        let Ok(mut budget) = self.budget.lock() else {
++            return false;
++        };
++        if budget.since.elapsed() >= AUTH_WINDOW {
++            budget.since = Instant::now();
++            budget.requests.clear();
++        }
++        let limit_reached = budget.requests.len() >= MAX_ACTIVE_USERS;
++        match budget.requests.entry(user.to_owned()) {
++            std::collections::hash_map::Entry::Occupied(mut entry) => {
++                let count = entry.get_mut();
++                if *count >= WINDOW_LIMIT {
++                    return false;
++                }
++                *count += 1;
++                true
++            }
++            std::collections::hash_map::Entry::Vacant(entry) if !limit_reached => {
++                entry.insert(1);
++                true
++            }
++            _ => false,
++        }
++    }
++}
++
++pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Option<Router<S>> {
++    // Prototype is intentionally available only on the managed loopback desk.
++    if std::env::var("CLASSDESK_HANDOFF_REFERENCE").as_deref() != Ok("1")
++        || std::env::var("CLASSDESK_LOCAL_DEMO").as_deref() != Ok("yes")
++        || !loom_core::db::migrate::managed_auth()
++    {
++        return None;
++    }
++    let raw = std::env::var("CLASSDESK_PORT").ok()?;
++    let port: u16 = raw.parse().ok()?;
++    if port == 0 {
++        return None;
++    }
++    let reference = std::sync::Arc::new(Reference {
++        origin: HeaderValue::from_str(&format!("http://127.0.0.1:{port}")).ok()?,
++        budget: Mutex::new(Budget {
++            since: Instant::now(),
++            requests: HashMap::new(),
++        }),
++    });
++    Some(
++        Router::new()
++            .route("/api/classdesk/handoff/v1", post(draft))
++            .layer(DefaultBodyLimit::max(16 * 1024))
++            .layer(Extension(reference)),
++    )
++}
++
++fn invalid(status: StatusCode) -> Response {
++    (status, [(header::CACHE_CONTROL, "no-store")]).into_response()
++}
++
++fn normalized(value: Option<String>, max: usize) -> Result<Option<String>, ()> {
++    let Some(value) = value else { return Ok(None) };
++    let value = value.trim();
++    if value.is_empty() || value.encode_utf16().count() > max {
++        return Err(());
++    }
++    Ok(Some(value.to_owned()))
++}
++
++fn draft_locally(subject: Option<&str>, details: Option<&str>) -> String {
++    let mut parts = vec!["Reference handoff (local draft)".to_owned()];
++    if let Some(subject) = subject {
++        parts.push(format!("Issue: {subject}"));
++    }
++    if let Some(details) = details {
++        parts.push(format!("Observed / reported:\n{details}"));
++    }
++    parts.push("Before sending: add expected behavior and the next step.".to_owned());
++    parts.join("\n\n")
++}
++
++async fn draft(
++    Extension(ctx): Extension<RequestContext>,
++    Extension(reference): Extension<std::sync::Arc<Reference>>,
++    headers: HeaderMap,
++    payload: Result<Json<Payload>, axum::extract::rejection::JsonRejection>,
++) -> Response {
++    if !ctx.roles.iter().any(|role| role == REQUESTER)
++        || headers.get(header::ORIGIN) != Some(&reference.origin)
++    {
++        return invalid(StatusCode::FORBIDDEN);
++    }
++    let Json(payload) = match payload {
++        Ok(value) => value,
++        Err(error) => return invalid(error.status()),
++    };
++    let (Ok(subject), Ok(details)) = (
++        normalized(payload.fields.subject, 140),
++        normalized(payload.fields.details, 2000),
++    ) else {
++        return invalid(StatusCode::UNPROCESSABLE_ENTITY);
++    };
++    if payload.version != 1 || (subject.is_none() && details.is_none()) {
++        return invalid(StatusCode::UNPROCESSABLE_ENTITY);
++    }
++    if !reference.take(&ctx.user) {
++        return invalid(StatusCode::TOO_MANY_REQUESTS);
++    }
++    let draft = draft_locally(subject.as_deref(), details.as_deref());
++    (
++        [(header::CACHE_CONTROL, "no-store")],
++        Json(serde_json::json!({"version": 1, "draft": draft})),
++    )
++        .into_response()
++}
+--- a/crates/loom_api/src/server.rs
++++ b/crates/loom_api/src/server.rs
+@@ -131,7 +131,7 @@
+         )
+         // File uploads
+         .route("/api/upload", post(upload::upload_file))
+-        .layer(auth_layer)
++        .layer(auth_layer.clone())
+         .layer(TraceLayer::new_for_http())
+         .layer(CorsLayer::permissive())
+         .with_state(state.clone());
+@@ -156,7 +156,7 @@
+ 
+     // If a frontend directory is provided, serve static assets from it
+     // and fall back to index.html for SPA routes
+-    if let Some(ref dir) = frontend_dir {
++    let api = if let Some(ref dir) = frontend_dir {
+         let spa_dir = dir.clone();
+         api.fallback_service(ServeDir::new(dir).fallback(get(move || {
+             let d = spa_dir.clone();
+@@ -164,6 +164,11 @@
+         })))
+     } else {
+         api
++    };
++    if let Some(handoff) = crate::classdesk_handoff::router::<()>() {
++        api.merge(handoff.layer(auth_layer))
++    } else {
++        api
+     }
+ }
+ 

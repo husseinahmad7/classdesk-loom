@@ -41,6 +41,15 @@ case "${CLASSDESK_LOCAL_AUTH:-}" in
         ;;
     *) echo "Unknown CLASSDESK_LOCAL_AUTH profile; use closed, managed or leave it unset." >&2; exit 2 ;;
 esac
+if [[ -n "${CLASSDESK_HANDOFF_REFERENCE:-}" ]]; then
+    reference_patch="$root/runtime-patches/reference-handoff.patch"
+    [[ "$mode" == serve && "$slug" == classdesk_helpdesk &&
+       "${CLASSDESK_LOCAL_AUTH:-}" == managed && "$CLASSDESK_HANDOFF_REFERENCE" == 1 ]] &&
+        git -C "$upstream" apply --reverse --check "$reference_patch" 2>/dev/null &&
+        LC_ALL=C grep -aq -- CLASSDESK_HANDOFF_REFERENCE "$cli" || {
+            echo "The reference handoff needs the patched managed loopback Help Desk runtime." >&2; exit 2;
+        }
+fi
 cd "$project"
 if [[ ! -e core_doctypes && ! -L core_doctypes ]]; then
     ln -s "$upstream/core_doctypes" core_doctypes
