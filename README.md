@@ -30,6 +30,7 @@ The private queue is checked on the server, not hidden by the browser.
 v2 databases. Both examples remain loopback-only synthetic demos.
 
 The [managed Help Desk profile](MANAGED-AUTH.md) adds opt-in administrator and synthetic user provisioning with Argon2id.
+The optional [support handoff](HELP-DESK.md#draft-a-support-handoff-preview) drafts selected fields locally, with an explicit same-origin adapter contract for AI providers.
 For an optional, tested local mode with signup disabled and a generated
 administrator password, see [Closed local auth](LOCAL-AUTH.md). This does not
 make the pinned runtime production-ready.

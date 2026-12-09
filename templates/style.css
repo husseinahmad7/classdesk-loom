@@ -6,3 +6,6 @@ button{font:inherit;min-height:2.6rem;color:white;background:#164cac;border:0;bo
 .bar{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}.bar p,.bar h2{margin:0}
 #records{padding:0;list-style:none}#records li{border-top:1px solid #d5e1f2;padding:.8rem 0;overflow-wrap:anywhere}
 .purpose{white-space:pre-wrap}#feedback{min-height:1.5rem;color:#244c84}
+
+#handoff{border-block:1px solid #d5e1f2;margin:1rem 0;padding:.6rem 0}
+#handoff summary{cursor:pointer;font-weight:650}#handoff input[type=checkbox]{display:inline-block;width:1em;margin-inline-end:.4rem}#handoff button{margin:.25rem .25rem .25rem 0}#handoff [hidden]{display:none!important}

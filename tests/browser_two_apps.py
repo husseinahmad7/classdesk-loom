@@ -1,6 +1,7 @@
 """Both generated desks against one real loopback server and disposable test identities."""
 import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -27,6 +28,87 @@ def row(page, subject):
     return page.get_by_role("listitem").filter(has_text=subject)
 
 
+def handoff(page):
+    """Use the actual desk and auth; intercept only the test provider adapter."""
+    provider_url = "**/api/classdesk/handoff/v1"
+    config_url = "**/desks/classdesk_helpdesk/config.json"
+    initial_count = page.get_by_role("listitem").count()
+    page.get_by_text("Draft a support handoff", exact=True).click()
+    expect(page.get_by_role("button", name="Send selected fields to AI")).to_be_hidden()
+    page.get_by_label("Subject", exact=True).fill("Synthetic · طلب")
+    page.get_by_label("Details", exact=True).fill("Internal fixture detail")
+    with no_requests(page):
+        page.get_by_role("button", name="Draft locally").click()
+        expect(page.get_by_role("status").filter(has_text="No network request")).to_be_visible()
+        assert "Synthetic · طلب" in page.get_by_label("Handoff draft").input_value()
+        assert "Internal fixture detail" not in page.get_by_label("Handoff draft").input_value()
+        page.get_by_label("Include details", exact=False).check()
+        expect(page.get_by_label("Handoff draft")).to_be_hidden()
+        page.get_by_role("button", name="Draft locally").click()
+        assert "Internal fixture detail" in page.get_by_label("Handoff draft").input_value()
+        page.get_by_label("Handoff draft").fill("Edited handoff")
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.get_by_role("button", name="Copy draft").click()
+        expect(page.get_by_role("status").filter(has_text="Draft copied")).to_be_visible()
+        assert page.evaluate("navigator.clipboard.readText()") == "Edited handoff"
+    assert page.get_by_role("listitem").count() == initial_count
+
+    def enable(route):
+        response = route.fetch()
+        data = response.json()
+        assert data["handoffProvider"] is None
+        route.fulfill(response=response, json={**data, "handoffProvider": "same-origin-v1"})
+
+    calls = []
+    def adapter(route):
+        assert route.request.method == "POST"
+        calls.append(route.request.post_data_json)
+        if len(calls) == 1:
+            route.fulfill(json={"version": 1, "draft": "<img src=x onerror=alert(1)> · مقترح"})
+        elif len(calls) == 2:
+            route.fulfill(json={"version": 1, "draft": "x" * 33000})
+        else:
+            route.fulfill(status=503, json={"error": "synthetic outage"})
+
+    page.route(config_url, enable)
+    page.route(provider_url, adapter)
+    page.reload()
+    page.get_by_text("Draft a support handoff", exact=True).click()
+    page.get_by_label("Subject", exact=True).fill("Only this subject")
+    page.get_by_label("Details", exact=True).fill("Do not transmit")
+    expect(page.get_by_text("AI drafting sends", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Send selected fields to AI").click()
+    expect(page.get_by_label("Handoff draft")).to_have_value("<img src=x onerror=alert(1)> · مقترح")
+    assert page.locator("#handoff img").count() == 0
+    assert calls == [{"version": 1, "fields": {"subject": "Only this subject"}}]
+    page.get_by_role("button", name="Send selected fields to AI").click()
+    expect(page.get_by_role("status").filter(has_text="AI draft unavailable")).to_be_visible()
+    expect(page.get_by_label("Handoff draft")).to_be_hidden()
+    page.get_by_role("button", name="Send selected fields to AI").click()
+    expect(page.get_by_role("status").filter(has_text="AI draft unavailable")).to_be_visible()
+    page.get_by_role("button", name="Draft locally").click()
+    expect(page.get_by_label("Handoff draft")).to_be_visible()
+    assert len(calls) == 3 and page.get_by_role("listitem").count() == initial_count
+    page.get_by_role("button", name="Sign out").click()
+    expect(page.get_by_role("button", name="Draft locally")).to_be_hidden()
+    assert page.locator("#handoff-text").input_value() == ""
+    page.unroute(config_url, enable)
+    page.unroute(provider_url, adapter)
+
+
+@contextmanager
+def no_requests(page):
+    requests = []
+    def capture(request):
+        requests.append(request.url)
+    page.on("request", capture)
+    try:
+        yield
+        assert not requests, requests
+    finally:
+        page.remove_listener("request", capture)
+
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
     requester, second, clerk, reviewer = [browser.new_page(viewport={"width": 360, "height": 800}) for _ in range(4)]
@@ -47,8 +129,8 @@ with sync_playwright() as playwright:
         else:
             expect(row(requester, "Browser ticket · طلب v1")).to_contain_text("No category")
             expect(row(reviewer, "Browser booking · حجز v1")).to_contain_text("Approved")
-        requester.get_by_label("Subject").fill(ticket)
-        requester.get_by_label("Details").fill("Synthetic browser ticket · تفاصيل تجريبية")
+        requester.get_by_label("Subject", exact=True).fill(ticket)
+        requester.get_by_label("Details", exact=True).fill("Synthetic browser ticket · تفاصيل تجريبية")
         if phase == "v2":
             requester.get_by_label("Category (optional)").select_option("Billing")
         requester.get_by_role("button", name="Open ticket").click()
@@ -56,7 +138,7 @@ with sync_playwright() as playwright:
         second.reload()
         expect(row(second, "دعم الطابعة")).to_be_visible()
         expect(row(second, ticket)).to_have_count(0)
-        clerk.get_by_label("Subject").fill(request)
+        clerk.get_by_label("Subject", exact=True).fill(request)
         clerk.get_by_label("Purpose").fill("Synthetic asset booking · طلب جهاز")
         clerk.get_by_role("button", name="Create draft").click()
         expect(row(clerk, request)).to_contain_text("Draft")
@@ -71,5 +153,8 @@ with sync_playwright() as playwright:
     expect(requester.get_by_role("heading", name="Equipment Booking Request Desk")).to_be_visible()
     expect(requester.get_by_role("button", name="Create draft")).to_be_hidden()
     expect(row(requester, "Browser booking")).to_have_count(0)
+    if phase == "v1":
+        handoff(second)
+        print("PASS Chromium: selected-field handoff, local no-network, mock adapter, fallback, no ticket mutation")
     browser.close()
     print(f"PASS Chromium 360px: both desks, distinct role journeys, app isolation ({phase})")

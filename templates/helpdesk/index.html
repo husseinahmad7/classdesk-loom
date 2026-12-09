@@ -15,6 +15,18 @@
 <label>Subject<input name="subject" dir="auto" maxlength="140" required></label>
 <label>Details<textarea name="details" dir="auto" rows="4" maxlength="5000" required></textarea></label>
 <label id="category" hidden>Category (optional)<select name="category"><option value="">Choose later</option><option>Access</option><option>Billing</option><option>Other</option></select></label>
+<details id="handoff">
+<summary>Draft a support handoff</summary>
+<p>Choose which fields to include. A draft does not change or open the ticket.</p>
+<label><input id="handoff-subject" type="checkbox" checked> Include subject</label>
+<label><input id="handoff-details" type="checkbox"> Include details (first 2,000 characters)</label>
+<button id="handoff-local" type="button">Draft locally</button>
+<button id="handoff-provider" type="button" hidden>Send selected fields to AI</button>
+<p id="handoff-disclosure" hidden>AI drafting sends the selected fields to this installation’s configured provider. Remove sensitive information first. Review any generated text before using it.</p>
+<p id="handoff-status" role="status"></p>
+<label id="handoff-result" hidden>Handoff draft<textarea id="handoff-text" maxlength="4000" dir="auto" rows="5"></textarea></label>
+<button id="handoff-copy" type="button" hidden>Copy draft</button>
+</details>
 <button>Open ticket</button></form>
 <section id="queue" hidden><div class="bar"><h2 id="queue-title">Tickets</h2><button id="refresh">Refresh</button></div><ul id="records"></ul></section>
 </section></main></body></html>

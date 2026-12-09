@@ -51,6 +51,113 @@ async function records() {
     }
   }
 }
+// A provider is an explicit opt-in to a fixed same-origin adapter, never a user URL.
+const HANDOFF_PATH = "/api/classdesk/handoff/v1";
+const PROVIDER_OUTPUT_LIMIT = 4000, PROVIDER_BYTES_LIMIT = 32768;
+let handoffGeneration = 0, handoffRequest;
+function clearHandoff() {
+  handoffGeneration += 1;
+  handoffRequest?.abort();
+  handoffRequest = undefined;
+  by("handoff-text").value = "";
+  by("handoff-result").hidden = by("handoff-copy").hidden = true;
+  by("handoff-provider").disabled = false;
+  by("handoff-status").textContent = "";
+}
+function handoffFields() {
+  const values = {};
+  const elements = by("create").elements;
+  if (by("handoff-subject").checked && elements.subject.value.trim())
+    values.subject = elements.subject.value.trim().slice(0, 140);
+  if (by("handoff-details").checked && elements.details.value.trim())
+    values.details = elements.details.value.trim().slice(0, 2000);
+  return values;
+}
+function localDraft(fields) {
+  return [
+    "Support handoff",
+    fields.subject ? "Issue: " + fields.subject : "",
+    fields.details ? "Observed / reported:\n" + fields.details : "",
+    "Before sending: add expected behavior, reproduction steps, and the next owner if known.",
+  ].filter(Boolean).join("\n\n");
+}
+async function providerDraft(fields, signal) {
+  const response = await fetch(HANDOFF_PATH, {
+    method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({version: 1, fields}), signal,
+  });
+  if (!response.ok || !response.headers.get("content-type")?.toLowerCase().startsWith("application/json") || !response.body)
+    throw new Error("Unavailable provider.");
+  // Bound streamed bytes before JSON parsing, even without Content-Length.
+  const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", {fatal: true});
+  let bytes = 0, body = "";
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > PROVIDER_BYTES_LIMIT) throw new Error("Provider response is too large.");
+      body += decoder.decode(value, {stream: true});
+    }
+    body += decoder.decode();
+  } finally { await reader.cancel(); }
+  const value = JSON.parse(body);
+  if (value?.version !== 1 || typeof value.draft !== "string" ||
+      !value.draft.trim() || value.draft.length > PROVIDER_OUTPUT_LIMIT)
+    throw new Error("Invalid provider response.");
+  return value.draft;
+}
+async function draftHandoff(useProvider) {
+  if (!has(config.requester) || (useProvider && config.handoffProvider !== "same-origin-v1")) return;
+  clearHandoff();
+  const generation = handoffGeneration, fields = handoffFields();
+  if (!Object.keys(fields).length) {
+    by("handoff-status").textContent = "Select at least one field with text.";
+    return;
+  }
+  let timeout, draft;
+  try {
+    if (useProvider) {
+      const request = new AbortController();
+      handoffRequest = request;
+      by("handoff-provider").disabled = true;
+      by("handoff-status").textContent = "Waiting for the configured provider…";
+      timeout = setTimeout(() => request.abort(), 12000);
+      draft = await providerDraft(fields, request.signal);
+    } else draft = localDraft(fields);
+    if (generation !== handoffGeneration) return;
+    by("handoff-text").value = draft;
+    by("handoff-status").textContent = useProvider ? "AI draft ready. Review it before copying." : "Local draft ready. No network request was made.";
+    by("handoff-result").hidden = by("handoff-copy").hidden = false;
+  } catch {
+    if (generation === handoffGeneration) by("handoff-status").textContent = "AI draft unavailable. Try Draft locally.";
+  } finally {
+    clearTimeout(timeout);
+    if (generation === handoffGeneration) {
+      handoffRequest = undefined;
+      by("handoff-provider").disabled = false;
+    }
+  }
+}
+function setupHandoff() {
+  const enabled = config.handoffProvider === "same-origin-v1";
+  by("handoff-provider").hidden = by("handoff-disclosure").hidden = !enabled;
+  by("create").addEventListener("input", (event) => {
+    if (event.target !== by("handoff-text")) clearHandoff();
+  });
+  by("handoff-local").addEventListener("click", () => void draftHandoff(false));
+  by("handoff-provider").addEventListener("click", () => void draftHandoff(true));
+  by("handoff-copy").addEventListener("click", async () => {
+    const generation = handoffGeneration;
+    try {
+      await navigator.clipboard.writeText(by("handoff-text").value);
+      if (generation === handoffGeneration) by("handoff-status").textContent = "Draft copied.";
+    } catch {
+      if (generation === handoffGeneration) by("handoff-status").textContent = "Select the draft text to copy it manually.";
+    }
+  });
+}
 async function screen() {
   by("login").hidden = !!actor;
   by("desk").hidden = !actor;
@@ -58,7 +165,12 @@ async function screen() {
   by("queue").hidden = !(has(config.requester) || has(config.agent));
   by("category").hidden = !config.category;
   by("records").replaceChildren();
-  if (!actor) return;
+  if (!actor) {
+    clearHandoff();
+    by("create").reset();
+    by("handoff").open = false;
+    return;
+  }
   by("identity").textContent = actor.user + " · " + actor.roles.join(", ");
   by("queue-title").textContent = has(config.agent) ? "Support queue" : "My tickets";
   if (!by("queue").hidden) await records();
@@ -78,6 +190,7 @@ function onForm(id, action) {
 }
 (async () => {
   config = await api(new URL("./config.json", document.baseURI));
+  setupHandoff();
   onForm("login", async (form, body) => {
     form.elements.password.value = "";
     actor = await api("/api/auth/login", "POST", body);
@@ -87,6 +200,7 @@ function onForm(id, action) {
     if (!config.category || !body.category) delete body.category;
     await api(typeUrl(), "POST", body);
     form.reset();
+    clearHandoff();
     await records();
     say("Ticket opened.");
   });

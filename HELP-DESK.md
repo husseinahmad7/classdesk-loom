@@ -75,3 +75,44 @@ with a different project and an empty database.
 The runtime change in `runtime-patches/` applies to upstream Loom and is
 provided for use with its [upstream license and source](https://github.com/shridarpatil/loom/blob/08d59c2af7a20b5c3bd80c33650f75b92a6face3/LICENSE).
 This repository does not bundle a Loom binary.
+
+## Draft a support handoff (preview)
+
+In **New ticket → Draft a support handoff**, choose the fields to include. Subject
+is selected by default; details are not. **Draft locally** formats those fields
+in your browser without an API key or a network request. You can edit or copy
+the draft. It does not open a ticket, send a message, or change records. The
+draft clears after changes to the ticket inputs, successful submission, or
+sign-out. It is not stored separately. Details are capped at 2,000 characters
+for either mode; the ticket form retains its own limit.
+
+### Optional AI provider contract
+
+The stock desk does not configure or use any external AI. An operator can add a
+trusted, authenticated server-side adapter and then set
+`"handoffProvider": "same-origin-v1"` in the generated Help Desk
+`desk/config.json` before staging frontend assets. Do not expose keys in this
+public file. When enabled, users still have to explicitly press **Send selected
+fields to AI** each time. **Draft locally** remains available. The integration
+point is fixed; untrusted URLs in configuration are not accepted.
+
+- Route: `POST /api/classdesk/handoff/v1` on the same origin. Authenticate the
+  Loom session and enforce the Help Desk requester role on the server. Reject
+  cross-origin browser requests and require JSON; apply request-size limits,
+  rate limits, output/time limits, and a disclosure consistent with the chosen
+  provider’s retention. The browser only hides controls; it cannot grant access.
+- Body: `{"version":1,"fields":{"subject":"…","details":"…"}}`. Only explicitly
+  selected, nonempty fields are included. Accept only the two listed keys,
+  with maxima of 140 and 2,000 characters; reject empty or malformed requests.
+  Do not enrich the payload with other tickets, account metadata, or stored
+  records. Keep credentials server-side. Treat ticket text as data, and give
+  the provider no tools, fetch access, or action capability in this workflow.
+- Respond with `200 application/json` and
+  `{"version":1,"draft":"…" }` (nonblank, up to 4,000 UTF-16 code units),
+  `Cache-Control: no-store`, and no credentials. Keep text out of routine logs.
+  The UI rejects redirects, bounds response bytes to 32 KiB, times out after
+  12 seconds, and renders text only. It never submits or applies the draft.
+- No external adapter, model, or provider credentials are bundled. The Chromium
+  smoke exercises the contract using a synthetic intercepted response against
+  the real signed-in desk; it does not certify any third-party model or the
+  security of an operator-supplied adapter.

@@ -47,7 +47,7 @@ pub fn scaffold(version: &str, project: &Path) -> Result<()> {
     ]);
     let config = json!({
         "profile":"helpdesk", "version":version, "title":MODULE, "request":TICKET,
-        "requester":REQUESTER, "agent":AGENT, "category":category
+        "requester":REQUESTER, "agent":AGENT, "category":category, "handoffProvider":null
     });
     let app_toml = format!(
         "[app]\nname = \"{SLUG}\"\nversion = \"{}.0.0\"\ntitle = \"{MODULE}\"\nmodules = [\"{MODULE}\"]\n",
