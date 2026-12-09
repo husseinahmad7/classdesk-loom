@@ -80,11 +80,14 @@ This repository does not bundle a Loom binary.
 
 In **New ticket → Draft a support handoff**, choose the fields to include. Subject
 is selected by default; details are not. **Draft locally** formats those fields
-in your browser without an API key or a network request. You can edit or copy
+in your browser without an API key or a network request. Choose English or Arabic
+for local headings; neither option translates or rewrites the selected text. You can edit or copy
 the draft. It does not open a ticket, send a message, or change records. The
 draft clears after changes to the ticket inputs, successful submission, or
-sign-out. It is not stored separately. Details are capped at 2,000 characters
-for either mode; the ticket form retains its own limit.
+sign-out. It is not stored separately. Details are capped at 2,000 UTF-16 units
+for either mode. A cutoff never splits a surrogate pair from a valid input,
+but it does not promise to preserve a multi-code-point emoji or combining marks.
+The full ticket form retains its own limit.
 
 ### Optional AI provider contract
 
@@ -103,7 +106,8 @@ point is fixed; untrusted URLs in configuration are not accepted.
   provider’s retention. The browser only hides controls; it cannot grant access.
 - Body: `{"version":1,"fields":{"subject":"…","details":"…"}}`. Only explicitly
   selected, nonempty fields are included. Accept only the two listed keys,
-  with maxima of 140 and 2,000 characters; reject empty or malformed requests.
+  with maxima of 140 and 2,000 UTF-16 units; reject empty or malformed requests.
+  The local language choice does not modify the provider payload.
   Do not enrich the payload with other tickets, account metadata, or stored
   records. Keep credentials server-side. Treat ticket text as data, and give
   the provider no tools, fetch access, or action capability in this workflow.

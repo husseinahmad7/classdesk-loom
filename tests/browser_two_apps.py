@@ -51,6 +51,23 @@ def handoff(page):
         page.get_by_role("button", name="Copy draft").click()
         expect(page.get_by_role("status").filter(has_text="Draft copied")).to_be_visible()
         assert page.evaluate("navigator.clipboard.readText()") == "Edited handoff"
+        page.get_by_label("Local draft language").select_option("ar")
+        expect(page.get_by_label("Handoff draft")).to_be_hidden()
+        for letter_count, expected in ((1999, "س" * 1999), (1998, "س" * 1998 + "🙂")):
+            full_details = "س" * letter_count + "🙂TAIL"
+            page.get_by_label("Details", exact=True).fill(full_details)
+            page.get_by_role("button", name="Draft locally").click()
+            draft = page.get_by_label("Handoff draft")
+            expect(draft).to_have_attribute("lang", "ar")
+            assert draft.input_value().split("\n\n")[:3] == [
+                "ملخص للدعم", "المشكلة: Synthetic · طلب", "ما لوحظ أو أُبلغ عنه:\n" + expected,
+            ]
+            expect(page.get_by_label("Details", exact=True)).to_have_value(full_details)
+        page.get_by_label("Handoff draft").fill("ملخص قابل للتعديل · 🙂")
+        page.get_by_role("button", name="Copy draft").click()
+        expect(page.get_by_role("status").filter(has_text="Draft copied")).to_be_visible()
+        assert page.evaluate("navigator.clipboard.readText()") == "ملخص قابل للتعديل · 🙂"
+
     assert page.get_by_role("listitem").count() == initial_count
 
     def enable(route):
@@ -77,10 +94,13 @@ def handoff(page):
     page.get_by_label("Subject", exact=True).fill("Only this subject")
     page.get_by_label("Details", exact=True).fill("Do not transmit")
     expect(page.get_by_text("AI drafting sends", exact=False)).to_be_visible()
+    page.get_by_label("Local draft language").select_option("ar")
     page.get_by_role("button", name="Send selected fields to AI").click()
     expect(page.get_by_label("Handoff draft")).to_have_value("<img src=x onerror=alert(1)> · مقترح")
     assert page.locator("#handoff img").count() == 0
     assert calls == [{"version": 1, "fields": {"subject": "Only this subject"}}]
+    page.get_by_label("Include details", exact=False).check()
+    page.get_by_label("Details", exact=True).fill("س" * 1999 + "🙂TAIL")
     page.get_by_role("button", name="Send selected fields to AI").click()
     expect(page.get_by_role("status").filter(has_text="AI draft unavailable")).to_be_visible()
     expect(page.get_by_label("Handoff draft")).to_be_hidden()
@@ -89,6 +109,8 @@ def handoff(page):
     page.get_by_role("button", name="Draft locally").click()
     expect(page.get_by_label("Handoff draft")).to_be_visible()
     assert len(calls) == 3 and page.get_by_role("listitem").count() == initial_count
+    assert calls[1] == {"version": 1, "fields": {"subject": "Only this subject", "details": "س" * 1999}}
+    print("PASS Arabic handoff: template, clipboard and UTF-16 boundaries in local and adapter mode", flush=True)
     page.get_by_role("button", name="Sign out").click()
     expect(page.get_by_role("button", name="Draft locally")).to_be_hidden()
     assert page.locator("#handoff-text").input_value() == ""

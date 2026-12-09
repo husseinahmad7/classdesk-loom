@@ -60,20 +60,36 @@ function clearHandoff() {
   handoffRequest?.abort();
   handoffRequest = undefined;
   by("handoff-text").value = "";
+  by("handoff-text").removeAttribute("lang");
   by("handoff-result").hidden = by("handoff-copy").hidden = true;
   by("handoff-provider").disabled = false;
   by("handoff-status").textContent = "";
+}
+// Text limits are UTF-16 units. Move a cutoff back one unit if it
+// lands between the high and low surrogates of a single code point.
+function boundedPrefix(raw, limit) {
+  const value = raw.trim();
+  if (value.length <= limit) return value;
+  const before = value.charCodeAt(limit - 1), after = value.charCodeAt(limit);
+  const splitsPair = before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
+  return value.slice(0, splitsPair ? limit - 1 : limit);
 }
 function handoffFields() {
   const values = {};
   const elements = by("create").elements;
   if (by("handoff-subject").checked && elements.subject.value.trim())
-    values.subject = elements.subject.value.trim().slice(0, 140);
+    values.subject = boundedPrefix(elements.subject.value, 140);
   if (by("handoff-details").checked && elements.details.value.trim())
-    values.details = elements.details.value.trim().slice(0, 2000);
+    values.details = boundedPrefix(elements.details.value, 2000);
   return values;
 }
-function localDraft(fields) {
+function localDraft(fields, language) {
+  if (language === "ar") return [
+    "ملخص للدعم",
+    fields.subject ? "المشكلة: " + fields.subject : "",
+    fields.details ? "ما لوحظ أو أُبلغ عنه:\n" + fields.details : "",
+    "قبل الإرسال: أضف النتيجة المتوقعة، وخطوات إعادة ظهور المشكلة، ومن سيتابعها إن كان معروفًا.",
+  ].filter(Boolean).join("\n\n");
   return [
     "Support handoff",
     fields.subject ? "Issue: " + fields.subject : "",
@@ -116,6 +132,7 @@ async function draftHandoff(useProvider) {
     by("handoff-status").textContent = "Select at least one field with text.";
     return;
   }
+  const localLanguage = by("handoff-language").value === "ar" ? "ar" : "en";
   let timeout, draft;
   try {
     if (useProvider) {
@@ -125,9 +142,10 @@ async function draftHandoff(useProvider) {
       by("handoff-status").textContent = "Waiting for the configured provider…";
       timeout = setTimeout(() => request.abort(), 12000);
       draft = await providerDraft(fields, request.signal);
-    } else draft = localDraft(fields);
+    } else draft = localDraft(fields, localLanguage);
     if (generation !== handoffGeneration) return;
     by("handoff-text").value = draft;
+    if (!useProvider) by("handoff-text").lang = localLanguage;
     by("handoff-status").textContent = useProvider ? "AI draft ready. Review it before copying." : "Local draft ready. No network request was made.";
     by("handoff-result").hidden = by("handoff-copy").hidden = false;
   } catch {
@@ -146,6 +164,7 @@ function setupHandoff() {
   by("create").addEventListener("input", (event) => {
     if (event.target !== by("handoff-text")) clearHandoff();
   });
+  by("handoff-language").addEventListener("change", clearHandoff);
   by("handoff-local").addEventListener("click", () => void draftHandoff(false));
   by("handoff-provider").addEventListener("click", () => void draftHandoff(true));
   by("handoff-copy").addEventListener("click", async () => {

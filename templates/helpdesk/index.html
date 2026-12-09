@@ -19,7 +19,10 @@
 <summary>Draft a support handoff</summary>
 <p>Choose which fields to include. A draft does not change or open the ticket.</p>
 <label><input id="handoff-subject" type="checkbox" checked> Include subject</label>
-<label><input id="handoff-details" type="checkbox"> Include details (first 2,000 characters)</label>
+<label><input id="handoff-details" type="checkbox"> Include details (long text may be shortened)</label>
+<label>Local draft language<select id="handoff-language">
+<option value="en">English</option><option value="ar" lang="ar">العربية</option>
+</select></label>
 <button id="handoff-local" type="button">Draft locally</button>
 <button id="handoff-provider" type="button" hidden>Send selected fields to AI</button>
 <p id="handoff-disclosure" hidden>AI drafting sends the selected fields to this installation’s configured provider. Remove sensitive information first. Review any generated text before using it.</p>
