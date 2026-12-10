@@ -129,17 +129,19 @@ SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM role r
   WHERE id IN ('Equipment Booking Clerk','Equipment Booking Reviewer');
 SELECT jsonb_agg(jsonb_build_array(id,enabled,roles_json) ORDER BY id)
   FROM "user" WHERE id IN ('clerk@example.test','book-reviewer@example.test');
-SELECT jsonb_build_array(app->'name',app->'version',app->'modules') FROM "__site_config",
+SELECT jsonb_build_array(app->'name',app->'modules') FROM "__site_config",
   jsonb_array_elements(value) app WHERE key='installed_apps' AND app->>'name'='equipment_booking';
 SQL
 }
 both_schemas() {
+    grep '^version = ' "$project/apps/equipment_booking/loom_app.toml"
+    grep '^version = ' "$project/apps/course_enrolment/loom_app.toml"
     logical_schema equipment_booking_request "Equipment Booking Request"
     logical_schema course_enrolment_application "Course Enrolment Application"
     sql <<'SQL'
 SELECT jsonb_agg(jsonb_build_array(id,role_name,module,is_custom) ORDER BY id) FROM role
   WHERE module IN ('Course Enrolment','Equipment Booking');
-SELECT jsonb_agg(jsonb_build_array(app->'name',app->'version',app->'modules') ORDER BY app->>'name')
+SELECT jsonb_agg(jsonb_build_array(app->'name',app->'modules') ORDER BY app->>'name')
   FROM "__site_config",jsonb_array_elements(value) app
   WHERE key='installed_apps' AND app->>'name' IN ('course_enrolment','equipment_booking');
 SQL

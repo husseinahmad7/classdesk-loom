@@ -61,16 +61,19 @@ def submit(session, resource, row_id):
 
 def new_course(values):
     row = call(applicant, COURSE, 201, "POST", values)["data"]
-    assert row["owner"] == "applicant@example.test" and row["workflow_state"] == "Pending"
+    assert row["owner"] == "applicant@example.test"
+    stored = record(reviewer, COURSE, row["id"])
+    assert stored["workflow_state"] == "Pending" and stored["docstatus"] == 0
     call(applicant, COURSE + "/" + quote(row["id"], safe=""), 403)
     call(applicant, COURSE + "/" + quote(row["id"], safe="") + "/submit", 403, "POST")
-    return row
+    return stored
 
 
 def new_booking():
     row = call(clerk, BOOKING, 201, "POST", BOOK)["data"]
     name = quote(row["id"], safe="")
-    assert row["owner"] == "clerk@example.test" and row["workflow_state"] == "Draft"
+    assert row["owner"] == "clerk@example.test"
+    assert record(booking_reviewer, BOOKING, row["id"])["workflow_state"] == "Draft"
     call(clerk, BOOKING + "/" + name + "/submit", 403, "POST")
     result = submit(booking_reviewer, BOOKING, row["id"])
     assert result["docstatus"] == 1 and result["workflow_state"] == "Approved"
