@@ -41,6 +41,10 @@ Use the executable just built at `$work/loom-proof/cargo-target/debug/loom_cli` 
 
 To try the workflows manually, sign into different browser sessions as the applicant and reviewer, submit a fictional application, then approve it and download the filtered CSV as reviewer. For Booking, submit as clerk and switch to the booking reviewer to decide it. The automated check exercises both together; the linked manual procedures are for a synthetic local site, not real school records.
 
+## Optional background receipt proof
+
+The verification command also reconciles a fictional approved page through the existing reviewer API into a private local SQLite ledger. It saves only stable application IDs. The proof fails before commit, retries, submits duplicates, then reopens the ledger in a later process after Loom restarts. It never uses an administrator API or sends messages. This is a bounded reconciliation proof, not an atomic enqueue or a complete register. See [receipt scope and design](BACKGROUND-RECEIPTS.md).
+
 ## Recovery boundary
 
 The check adds one optional Enrolment field, verifies Booking is unchanged, and restores a synthetic logical backup into a distinct disposable PostgreSQL 17.12 instance on the same host. It does not copy session or API-key data, private policy/verifier files, or PostgreSQL cluster-wide roles and grants. It is not off-host backup, point-in-time recovery, or a supported production restore. See [the recovery proof](METADATA-APPS.md#recover-both-apps-into-a-separate-disposable-postgresql-instance).

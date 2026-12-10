@@ -1,11 +1,14 @@
 """Course Enrolment and sibling Booking on real managed Loom/PostgreSQL."""
 import json
+import os
 import sys
 from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
+
+from enrolment_receipt import SimulatedBeforeCommit, receipt_ids, reconcile
 
 base, phase, state_path = sys.argv[1:]
 assert urlsplit(base).hostname == "127.0.0.1"
@@ -134,6 +137,22 @@ elif phase in ("v2", "restart", "after-backup", "restored-write", "restored-rest
         state["v2"] = [record(reviewer, COURSE, row["id"]) for row in (approved, optional_row)]
         state["new_booking"] = new_booking()
         state_file.write_text(json.dumps(state), encoding="utf-8")
+        if os.environ.get("CLASSDESK_ENROLMENT_RECEIPT_TEST") == "yes":
+            ledger = directory / "synthetic-receipts.sqlite3"
+            empty = lambda: []
+            assert reconcile(empty, ledger) == 0
+            reviewer_page = lambda: call(reviewer, COURSE, 200)["data"]
+            expected = {state["v1"][0]["id"], state["v2"][0]["id"]}
+            try:
+                reconcile(reviewer_page, ledger, fail_before_commit=True)
+            except SimulatedBeforeCommit:
+                assert receipt_ids(ledger) == set()
+            else:
+                raise AssertionError("The pre-commit fault was not encountered")
+            assert reconcile(reviewer_page, ledger) == len(expected)
+            assert reconcile(reviewer_page, ledger) == 0
+            assert receipt_ids(ledger) == expected
+            print("PASS optional receipts: reviewer-only reconciliation, precommit rollback, retry and duplicates")
         print("PASS v2 validates optional schedule, old decisions unchanged, both apps accept new writes")
     else:
         assert record(booking_reviewer, BOOKING, state["new_booking"]["id"]) == state["new_booking"]
@@ -165,6 +184,13 @@ elif phase in ("v2", "restart", "after-backup", "restored-write", "restored-rest
                 assert record(booking_reviewer, BOOKING, restored["id"]) == restored
                 print("PASS restored writes, saved decisions, booking records and role boundaries survived restart")
         else:
+            if os.environ.get("CLASSDESK_ENROLMENT_RECEIPT_TEST") == "yes":
+                ledger = directory / "synthetic-receipts.sqlite3"
+                expected = {state["v1"][0]["id"], state["v2"][0]["id"]}
+                assert receipt_ids(ledger) == expected
+                assert reconcile(lambda: call(reviewer, COURSE, 200)["data"], ledger) == 0
+                assert receipt_ids(ledger) == expected
+                print("PASS optional receipts: another process and restarted Loom still have the same IDs")
             print("PASS later restart retained both apps' writes and role boundaries")
 else:
     sys.exit("Unknown test phase")
