@@ -7,6 +7,8 @@ use std::{collections::HashSet, fs, io::Read, path::Path};
 #[serde(deny_unknown_fields)]
 struct Spec {
     schema_version: u8,
+    #[serde(default)]
+    app_version: Option<String>,
     slug: String,
     title: String,
     title_ar: String,
@@ -20,6 +22,12 @@ struct Field {
     label: String,
     label_ar: String,
     kind: Kind,
+    #[serde(default = "required_by_default")]
+    required: bool,
+}
+
+fn required_by_default() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -49,6 +57,19 @@ pub fn scaffold(input: &Path, project: &Path) -> Result<()> {
     if spec.schema_version != 1 {
         return Err("app specification: expected schema_version 1".into());
     }
+    let version = spec.app_version.as_deref().unwrap_or("0.1.0");
+    let pieces: Vec<_> = version.split('.').collect();
+    if version.len() > 17
+        || pieces.len() != 3
+        || pieces.iter().any(|p| {
+            p.is_empty()
+                || !p.bytes().all(|b| b.is_ascii_digit())
+                || (p.len() > 1 && p.starts_with('0'))
+                || p.parse::<u16>().is_err()
+        })
+    {
+        return Err("app_version: expected three bounded numeric components".into());
+    }
     if spec.slug.len() > 20
         || !spec
             .slug
@@ -71,9 +92,14 @@ pub fn scaffold(input: &Path, project: &Path) -> Result<()> {
     }
     check_name(&spec.title, "title", 24)?;
     label(&spec.title_ar, "title_ar")?;
-    if spec.fields.is_empty() || spec.fields.len() > 8 || !matches!(spec.fields[0].kind, Kind::Data)
+    if spec.fields.is_empty()
+        || spec.fields.len() > 8
+        || !matches!(spec.fields[0].kind, Kind::Data)
+        || !spec.fields[0].required
     {
-        return Err("fields: expected one to eight fields, first field of kind Data".into());
+        return Err(
+            "fields: expected one to eight fields, first field of kind Data and required".into(),
+        );
     }
     let mut seen = HashSet::new();
     for f in &spec.fields {
@@ -105,12 +131,23 @@ pub fn scaffold(input: &Path, project: &Path) -> Result<()> {
         };
         let k = &f.key;
         fields.push(
-            json!({"fieldname":k,"label":f.label,"fieldtype":kind,"reqd":true,"in_list_view":true}),
+            json!({"fieldname":k,"label":f.label,"fieldtype":kind,"reqd":f.required,"in_list_view":true}),
         );
-        view.push(json!({"key":k,"label":f.label,"label_ar":f.label_ar,"kind":kind,"limit":limit}));
-        hook.push_str(&format!(
+        let mut field_view =
+            json!({"key":k,"label":f.label,"label_ar":f.label_ar,"kind":kind,"limit":limit});
+        if !f.required {
+            field_view["required"] = json!(false);
+        }
+        view.push(field_view);
+        if f.required {
+            hook.push_str(&format!(
             "    if !doc.contains(\"{k}\") || type_of(doc.{k}) != \"string\" {{ throw \"{k} must be text\"; }}\n    let value = doc.{k};\n    value.trim();\n    if value == \"\" || value.len > {limit} {{ throw \"Invalid {k} length\"; }}\n"
-        ));
+            ));
+        } else {
+            hook.push_str(&format!(
+                "    if doc.contains(\"{k}\") {{\n        let value = doc.{k};\n        if type_of(value) != \"string\" || value.len > {limit} {{ throw \"Invalid optional {k}\"; }}\n    }}\n"
+            ));
+        }
     }
     hook.push_str(
         "    #{ workflow_state: \"Pending\", docstatus: 0, owner: loom_session_user() }\n}\n",
@@ -130,7 +167,7 @@ pub fn scaffold(input: &Path, project: &Path) -> Result<()> {
     ]);
     let ui = json!({"title":title,"title_ar":spec.title_ar,"type":type_name,"applicant":applicant,"reviewer":reviewer,"fields":view});
     let manifest = format!(
-        "[app]\nname = \"{slug}\"\nversion = \"0.1.0\"\ntitle = \"{title}\"\nmodules = [\"{title}\"]\n"
+        "[app]\nname = \"{slug}\"\nversion = \"{version}\"\ntitle = \"{title}\"\nmodules = [\"{title}\"]\n"
     );
     // The new directory is our only write destination; existing directories and symlinks are never followed.
     fs::create_dir(project).map_err(|e| format!("{}: {e}", project.display()))?;

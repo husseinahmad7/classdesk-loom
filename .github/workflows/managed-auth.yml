@@ -62,3 +62,10 @@ jobs:
             "$RUNNER_TEMP/classdesk-loom-proof/upstream" \
             "$RUNNER_TEMP/classdesk-loom-proof/cargo-target/debug/loom_cli" \
             --course-enrolment
+      - name: Verify the generated Enrolment metadata upgrade alongside Booking
+        run: |
+          export PGBIN="$RUNNER_TEMP/classdesk-pg/install/bin"
+          export CARGO_PROFILE_DEV_DEBUG=0
+          scripts/e2e_enrolment_upgrade.sh \
+            "$RUNNER_TEMP/classdesk-loom-proof/upstream" \
+            "$RUNNER_TEMP/classdesk-loom-proof/cargo-target/debug/loom_cli"

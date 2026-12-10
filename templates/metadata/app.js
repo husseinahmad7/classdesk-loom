@@ -139,7 +139,7 @@ async function act(button, task) {
     caption.id = "field-label-"+ix;
     input.name = f.key;
     input.dir = "auto";
-    input.required = true;
+    input.required = f.required !== false;
     input.maxLength = f.limit;
     label.append(caption, input);
     by("fields").append(label);

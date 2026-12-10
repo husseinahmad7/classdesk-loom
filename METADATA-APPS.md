@@ -80,11 +80,42 @@ prefix on cells that could otherwise be interpreted as formulas. When opening
 in a spreadsheet, import the columns as text to avoid its own type
 conversions. This is a local file, not an emailed report or all-records export.
 
-## Version 1 contract
+## Additive metadata upgrade proof
+
+Run this against the same pinned managed runtime and a disposable PostgreSQL
+17.12 instance (the script starts and stops its own cluster):
+
+```bash
+scripts/e2e_enrolment_upgrade.sh "$loom_checkout" "$absolute_loom_cli"
+```
+
+The test generates Course Enrolment v1 and Equipment Booking, provisions
+four separate app roles through the managed CLI, then records approved and
+pending applications plus an approved booking. With the server stopped, the
+staging helper refuses edited source and replaces only the exact generated
+Course Enrolment tree with v2. Loom's native site-wide migration adds one
+nullable field, **Preferred schedule**. Existing decisions are unchanged
+and existing records have no inferred schedule.
+
+The proof compares the sibling Booking source, app version, table identity,
+schema, data and grants before and after migration. It also compares the
+upgraded logical schema with a fresh two-app v2 install and checks both
+apps' new writes and access rules after restart. No manual SQL changes;
+inspection queries check the two disposable databases.
+
+This is one supported additive example for the unchanged proof site, not a
+general source migration tool or a rollback for live databases. The staging
+helper leaves the prior generated source outside `apps/`, but source alone
+does not restore a database. Renames, type changes, removals and upgrades
+of customized applications are not proven.
+
+## Specification format version 1
 
 - Supply one ASCII app slug, an English title, an Arabic title, and one to
-  eight required fields with stable keys and English/Arabic labels.
-- The first field is short `Data`; later fields may be `Data` or `Text`.
+  eight fields with stable keys and English/Arabic labels. Fields default to
+  required. Set `required: false` for optional Data or Text fields. Specify
+  `app_version` to version the generated app (default `0.1.0`).
+- The first field is required short `Data`; later fields may be `Data` or `Text`.
   The app generates a server-side validation hook and assigns owner from the
   session, not the caller's submitted value.
 - The **Applicant** role creates but cannot read the queue or approve. The
@@ -99,7 +130,7 @@ conversions. This is a local file, not an emailed report or all-records export.
 
 This first version does not include link fields, relations, arbitrary
 workflow rules, bulk database exports, managed provisioning for arbitrary generated
-apps, or versioned changes to installed metadata. The managed launcher is
+apps, or general migrations of arbitrary metadata. The managed launcher is
 verified for this Course Enrolment sample; its policy is reviewed and set by
 the local operator, not generated or enabled automatically. This remains an
 isolated local proof, not a customer account service. No hosted app is created.

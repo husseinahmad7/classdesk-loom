@@ -264,12 +264,30 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(refused.returncode, 2)
             self.assertEqual(config, json.loads((app / "desk" / "config.json").read_text()))
 
+    def test_metadata_scaffold_versions_optional_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "v2"
+            spec = ROOT / "fixtures/course-enrolment-app-v2.json"
+            result = subprocess.run([BINARY, "app", "from-spec", spec, project],
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            app = project / "apps" / "course_enrolment"
+            self.assertIn('version = "0.2.0"', (app / "loom_app.toml").read_text())
+            config = json.loads((app / "desk" / "config.json").read_text())
+            schema = json.loads((app / "doctypes" / "course_enrolment_application.json").read_text())
+            self.assertEqual((config["fields"][-1]["key"], config["fields"][-1]["required"]),
+                             ("preferred_schedule", False))
+            optional = next(field for field in schema["fields"] if field["fieldname"] == "preferred_schedule")
+            self.assertIs(optional["reqd"], False)
+
     def test_metadata_scaffold_refuses_unsupported_specs_without_writing(self):
         case = json.loads((ROOT / "fixtures/course-enrolment-app.json").read_text())
         for change in [{"schema_version": 2}, {"slug": "../escape"}, {"fields": case["fields"] * 2},
                        {"fields": [{**case["fields"][0], "kind": "Link"}]},
                        {"fields": [{**case["fields"][0], "key": "modified_by"}]},
-                       {"title": "bad\nname"}, {"permissions": []}]:
+                       {"title": "bad\nname"}, {"permissions": []}, {"app_version": "0.2.0-dev"},
+                       {"app_version": "0.02.0"}, {"app_version": "0.2.65536"},
+                       {"fields": [{**case["fields"][0], "required": False}]}]:
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
                 source, project = Path(tmp) / "spec.json", Path(tmp) / "new"
                 source.write_text(json.dumps({**case, **change}))
