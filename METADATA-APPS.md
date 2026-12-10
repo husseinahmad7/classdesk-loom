@@ -29,8 +29,42 @@ CLASSDESK_BROWSER_TEST=yes scripts/e2e_app.sh \
 
 See [APP-DEVELOPMENT](APP-DEVELOPMENT.md) for the pinned upstream build and
 how to select `PGBIN` and `CHROMIUM`. The test starts and stops IPv4 loopback
-services, provisions fictional accounts through Loom HTTP, and never uses
-manual SQL. Do not run it against real student data.
+services, provisions fictional accounts through the managed Loom CLI, and never
+uses public signup, HTTP role assignment, or manual SQL. Do not run it against
+real student data.
+
+## Set up local demo accounts without public signup
+
+The Course Enrolment launcher requires the managed profile. Follow
+[Managed auth](MANAGED-AUTH.md) to build the pinned patched runtime, configure a
+disposable loopback database and create an owner-only administrator verifier.
+Install the app before enabling the role policy, so the installed module and
+custom roles exist. From a shell with the same local demo environment:
+
+```bash
+export CLASSDESK_LOCAL_AUTH=managed
+scripts/app-runtime.sh install ./enrolment-project course_enrolment "$loom_checkout" "$absolute_loom_cli"
+# Only use this example for the reviewed Course Enrolment spec.
+# Set PRIVATE_DIR to an absolute private directory outside the generated desk.
+install -m 600 fixtures/course-enrolment-role-policy.json "$PRIVATE_DIR/course-roles.json"
+export CLASSDESK_MANAGED_ROLE_POLICY_FILE="$PRIVATE_DIR/course-roles.json"
+
+read -r -s -p "Fictional applicant password: " password; printf '\n'
+printf '%s' "$password" | "$absolute_loom_cli" local-account add-app \
+    applicant@example.test course_enrolment "Course Enrolment Applicant"
+unset password
+read -r -s -p "Fictional reviewer password: " password; printf '\n'
+printf '%s' "$password" | "$absolute_loom_cli" local-account add-app \
+    reviewer@example.test course_enrolment "Course Enrolment Reviewer"
+unset password
+
+scripts/app-runtime.sh serve ./enrolment-project course_enrolment "$loom_checkout" "$absolute_loom_cli"
+```
+
+Keep the verifier and policy configured on restart. They stay outside the
+browser's public files. The proof verifies that public signup is unavailable,
+the old demo administrator password fails, unapproved roles and duplicate
+accounts are refused, and each role can sign in independently after restart.
 
 ## Version 1 contract
 
@@ -41,8 +75,8 @@ manual SQL. Do not run it against real student data.
   session, not the caller's submitted value.
 - The **Applicant** role creates but cannot read the queue or approve. The
   **Reviewer** reads and approves, but cannot submit a new application as
-  an applicant, edit records, or delete them. An unrelated signed-in user
-  cannot read or submit applications. Approval uses Loom's native Submit
+  an applicant, edit records, or delete them. Anonymous visitors cannot read
+  applications. Approval uses Loom's native Submit
   transition from Pending to Approved.
 - The review filter applies to the page returned by Loom, not the full
   database. The browser sends requests only to the same-origin Loom API.
@@ -50,7 +84,8 @@ manual SQL. Do not run it against real student data.
   installation of generated specs is not in this proof.
 
 This first version does not include link fields, relations, arbitrary
-workflow rules, report exports, general managed-role provisioning, or
-versioned changes to installed metadata. The proof uses synthetic users
-in the pinned local starter profile, which has demo bootstrap credentials
-and signup; it is not a production configuration. No hosted app is created.
+workflow rules, report exports, managed provisioning for arbitrary generated
+apps, or versioned changes to installed metadata. The managed launcher is
+verified for this Course Enrolment sample; its policy is reviewed and set by
+the local operator, not generated or enabled automatically. This remains an
+isolated local proof, not a customer account service. No hosted app is created.

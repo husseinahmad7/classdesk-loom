@@ -2,14 +2,13 @@
 import json
 import os
 from pathlib import Path
-import secrets
 import sys
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
-base, phase, state_path = sys.argv[1:]
+base, phase, state_path, *args = sys.argv[1:]
 assert urlsplit(base).hostname == "127.0.0.1"
 RESOURCE = "/api/resource/" + quote("Course Enrolment Application")
 FIELDS = {"student_name": "رامي عيّنة", "course_title": "مهارات الويب · Web", "statement": "بيانات وهمية"}
@@ -48,21 +47,16 @@ if phase == "create":
     config = call(client(), "/config.json", 200)
     assert [f["key"] for f in config["fields"]] == list(FIELDS)
     call(client(), RESOURCE, (401, 403))
-    admin = client()
-    assert "Administrator" in call(admin, "/api/auth/login", 200, "POST", {"email": "Administrator", "password": "admin"})["roles"]
+    call(client(), "/api/auth/signup", 404, "POST", {"email": "uninvited@example.test", "password": "unused-fictional-passphrase"})
+    call(client(), "/api/auth/login", 401, "POST", {"email": "Administrator", "password": "admin"})
+    call(client(), "/api/auth/login", 401, "POST", {"email": "uninvited@example.test", "password": "unused-fictional-passphrase"})
+    [directory] = map(Path, args)
 
-    def account(role=None):
-        credentials = {"email": f"metadata-{secrets.token_hex(6)}@example.test", "password": secrets.token_urlsafe(24)}
-        call(client(), "/api/auth/signup", 201, "POST", credentials)
-        if role:
-            assert call(admin, "/api/resource/Role/" + quote(role), 200)["data"]["role_name"] == role
-            call(admin, "/api/resource/User/" + quote(credentials["email"]), 200, "PUT", {"roles_json": [role]})
-        return credentials
+    def account(label):
+        return {"email": label + "@example.test", "password": (directory / (label + ".password")).read_text().strip()}
 
-    a, r, o = account(applicant_role), account(reviewer_role), account()
-    applicant, reviewer, outsider = login(a, applicant_role), login(r, reviewer_role), login(o, "All")
-    call(outsider, RESOURCE, 403)
-    call(outsider, RESOURCE, 403, "POST", FIELDS)
+    a, r = account("applicant"), account("reviewer")
+    applicant, reviewer = login(a, applicant_role), login(r, reviewer_role)
     call(reviewer, RESOURCE, 403, "POST", FIELDS)
     call(applicant, RESOURCE, 403)
     call(applicant, RESOURCE, 400, "POST", {**FIELDS, "statement": "  "})
@@ -80,9 +74,11 @@ if phase == "create":
     assert approved["docstatus"] == 1 and approved["workflow_state"] == "Approved", approved
     with os.fdopen(os.open(state_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as state:
         json.dump({"applicant": a, "reviewer": r, "id": doc["id"]}, state)
-    print("PASS versioned app metadata, server validation and owner, applicant/reviewer/outsider separation, native approval")
+    print("PASS versioned app metadata, server validation and owner, closed signup, applicant/reviewer separation, native approval")
 elif phase == "restart":
     state = json.loads(Path(state_path).read_text())
+    call(client(), "/api/auth/signup", 404, "POST", {})
+    login(state["applicant"], applicant_role)
     reviewer = login(state["reviewer"], reviewer_role)
     saved = call(reviewer, RESOURCE + "/" + quote(state["id"]), 200)["data"]
     assert saved["workflow_state"] == "Approved" and {key: saved[key] for key in FIELDS} == FIELDS

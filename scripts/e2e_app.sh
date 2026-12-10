@@ -11,7 +11,11 @@ upstream="$(cd "$1" && pwd)"
 loom_cli="$2"
 sample="${3:-}"
 slug=equipment_booking
-if [[ "$sample" == --course-enrolment ]]; then slug=course_enrolment; fi
+if [[ "$sample" == --course-enrolment ]]; then
+    slug=course_enrolment
+    unset CLASSDESK_LOCAL_AUTH CLASSDESK_ADMIN_VERIFIER_FILE
+    unset CLASSDESK_MANAGED_ROLE_POLICY_FILE CLASSDESK_MANAGED_BOOKING_FIXTURE
+fi
 pin=08d59c2af7a20b5c3bd80c33650f75b92a6face3
 if [[ ! -x "$loom_cli" ]] || [[ "$(git -C "$upstream" rev-parse HEAD)" != "$pin" ]]; then
     printf 'Use a built Loom CLI from the documented pinned checkout.\n' >&2
@@ -27,6 +31,7 @@ if [[ -n "${PGSHARE:-}" ]]; then
     pg_share=(-L "$PGSHARE")
 fi
 
+umask 077
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/classdesk-loom.XXXXXX")"
 loom_pid=''
 cleanup() {
@@ -67,7 +72,36 @@ else
 fi
 export DATABASE_URL="postgresql://classdesk_demo:$PGPASSWORD@127.0.0.1:$pg_port/classdesk_demo"
 export CLASSDESK_LOCAL_DEMO=yes CLASSDESK_PORT="$loom_port"
+if [[ "$sample" == --course-enrolment ]]; then
+    if "$root/scripts/app-runtime.sh" install "$tmp/site" "$slug" "$upstream" "$loom_cli" > "$tmp/refused.log" 2>&1; then
+        echo "Unexpected open-profile acceptance"; exit 1
+    fi
+    grep -q 'Course Enrolment requires managed local auth' "$tmp/refused.log"
+    export CLASSDESK_LOCAL_AUTH=managed CLASSDESK_ADMIN_VERIFIER_FILE="$tmp/admin.phc"
+    for label in admin applicant reviewer; do
+        python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$tmp/$label.password"
+    done
+    "$loom_cli" local-account verifier "$CLASSDESK_ADMIN_VERIFIER_FILE" < "$tmp/admin.password"
+fi
 "$root/scripts/app-runtime.sh" install "$tmp/site" "$slug" "$upstream" "$loom_cli"
+if [[ "$sample" == --course-enrolment ]]; then
+    # Enable only the operator-approved role bindings once the app is installed.
+    install -m 600 "$root/fixtures/course-enrolment-role-policy.json" "$tmp/role-policy.json"
+    export CLASSDESK_MANAGED_ROLE_POLICY_FILE="$tmp/role-policy.json"
+    "$loom_cli" local-account add-app applicant@example.test "$slug" "Course Enrolment Applicant" < "$tmp/applicant.password"
+    "$loom_cli" local-account add-app reviewer@example.test "$slug" "Course Enrolment Reviewer" < "$tmp/reviewer.password"
+    for role in Administrator "Course Enrolment Unknown"; do
+        if "$loom_cli" local-account add-app refused@example.test "$slug" "$role" < "$tmp/reviewer.password" > "$tmp/refused.log" 2>&1; then
+            echo "Unexpected unapproved role acceptance"; exit 1
+        fi
+        grep -q 'Role is not approved for that installed app' "$tmp/refused.log"
+    done
+    if "$loom_cli" local-account add-app applicant@example.test "$slug" "Course Enrolment Reviewer" < "$tmp/reviewer.password" > "$tmp/refused.log" 2>&1; then
+        echo "Unexpected duplicate identity acceptance"; exit 1
+    fi
+    grep -q 'Managed identity already exists' "$tmp/refused.log"
+    echo "PASS Course Enrolment accounts provisioned through the operator CLI; unapproved and duplicate roles refused"
+fi
 base="http://127.0.0.1:$loom_port"
 start_loom() {
     "$root/scripts/app-runtime.sh" serve "$tmp/site" "$slug" "$upstream" "$loom_cli" >>"$tmp/loom.log" 2>&1 &
@@ -82,7 +116,7 @@ start_loom() {
 }
 start_loom
 if [[ "$sample" == --course-enrolment ]]; then
-    python3 "$root/tests/metadata_app_http.py" "$base" create "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
+    python3 "$root/tests/metadata_app_http.py" "$base" create "$tmp/test-state" "$tmp" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
     kill "$loom_pid"
     wait "$loom_pid" 2>/dev/null || true
     loom_pid=''
@@ -98,18 +132,6 @@ kill "$loom_pid"
 wait "$loom_pid" 2>/dev/null || true
 loom_pid=''
 start_loom
-if [[ "$sample" == --course-enrolment ]]; then
-    python3 "$root/tests/metadata_app_http.py" "$base" create "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
-    kill "$loom_pid"
-    wait "$loom_pid" 2>/dev/null || true
-    loom_pid=''
-    start_loom
-    python3 "$root/tests/metadata_app_http.py" "$base" restart "$tmp/test-state"
-    if [[ "${CLASSDESK_BROWSER_TEST:-}" == yes ]]; then
-        python3 "$root/tests/browser_metadata_app.py" "$base" "$tmp/test-state"
-    fi
-    exit 0
-fi
 python3 "$root/tests/smoke_app.py" "$base" restart "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
 if [[ "${CLASSDESK_BROWSER_TEST:-}" == yes ]]; then
     python3 "$root/tests/browser_app.py" "$base" "$tmp/test-state"

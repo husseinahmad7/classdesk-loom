@@ -15,14 +15,18 @@ pin=08d59c2af7a20b5c3bd80c33650f75b92a6face3
     echo "Set CLASSDESK_LOCAL_DEMO=yes and provide a disposable loopback classdesk_demo or classdesk_demo_fresh PostgreSQL URL via DATABASE_URL." >&2
     exit 2
 }
+if [[ "$slug" == course_enrolment && "${CLASSDESK_LOCAL_AUTH:-}" != managed ]]; then
+    echo "Course Enrolment requires managed local auth; public signup is not supported." >&2
+    exit 2
+fi
 case "${CLASSDESK_LOCAL_AUTH:-}" in
     '') ;;
     closed|managed)
         if [[ "$CLASSDESK_LOCAL_AUTH" == managed ]]; then
-            [[ "$slug" == classdesk_helpdesk ]] &&
+            [[ "$slug" == classdesk_helpdesk || "$slug" == course_enrolment ]] &&
                 git -C "$upstream" apply --reverse --check "$root/runtime-patches/managed-local-auth.patch" 2>/dev/null &&
                 "$cli" local-account rotate-password --help >/dev/null || {
-                    echo "Managed auth needs the documented patched Help Desk runtime." >&2; exit 2;
+                    echo "Managed auth needs the documented patched managed runtime for Help Desk or Course Enrolment." >&2; exit 2;
                 }
         else
             auth_patch="$root/runtime-patches/closed-local-auth.patch"
@@ -55,10 +59,10 @@ if [[ ! -e core_doctypes && ! -L core_doctypes ]]; then
     ln -s "$upstream/core_doctypes" core_doctypes
 fi
 [[ -L core_doctypes && "$(readlink core_doctypes)" == "$upstream/core_doctypes" ]] || { echo "Unexpected core_doctypes path" >&2; exit 2; }
-if [[ "$slug" == classdesk_helpdesk ]]; then
+if [[ "$slug" == classdesk_helpdesk || "${CLASSDESK_LOCAL_AUTH:-}" == managed ]]; then
     patch="$root/runtime-patches/disable-realtime.patch"
     git -C "$upstream" apply --reverse --check "$patch" 2>/dev/null || {
-        echo "Help desk needs Loom built with the documented opt-in realtime patch." >&2; exit 2;
+        echo "This desk needs Loom built with the documented opt-in realtime patch." >&2; exit 2;
     }
     LC_ALL=C grep -aq -- CLASSDESK_DISABLE_REALTIME "$cli" || {
         echo "This binary is not from the patched Loom build. Use a separate Cargo target for it." >&2; exit 2;

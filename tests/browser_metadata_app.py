@@ -20,6 +20,10 @@ def login(page, role):
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     a, r = [browser.new_page(viewport={"width": 390, "height": 800}) for _ in range(2)]
+    a.goto(base)
+    expect(a.get_by_role("button", name="Sign in")).to_be_visible()
+    expect(a.get_by_text("Sign up", exact=True)).to_have_count(0)
+    assert a.request.post(base + "/api/auth/signup", data={}).status == 404
     login(a, "applicant")
     a.locator("#language").select_option("ar")
     expect(a.get_by_role("heading", name="التسجيل في الدورات")).to_be_visible()
@@ -39,5 +43,8 @@ with sync_playwright() as playwright:
     row.get_by_role("button", name="Approve").click()
     expect(row).to_contain_text("Approved")
     expect(row.get_by_role("button", name="Approve")).to_be_hidden()
+    r.get_by_role("button", name="Sign out").click()
+    expect(r.get_by_role("button", name="Sign in")).to_be_visible()
+    expect(r.get_by_role("heading", name="Review applications")).to_be_hidden()
     browser.close()
     print("PASS Chromium 390px: generated Arabic form, reviewer filtering/approval, and separate roles")

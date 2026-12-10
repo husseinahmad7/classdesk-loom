@@ -125,8 +125,8 @@ pub fn scaffold(input: &Path, project: &Path) -> Result<()> {
             "transitions":[{"state":"Pending","action":"Submit","next_state":"Approved","allowed":reviewer}]}
     });
     let roles = json!([
-        {"id":applicant,"role_name":applicant,"module":title,"description":"Submit a new application without reading the queue"},
-        {"id":reviewer,"role_name":reviewer,"module":title,"description":"Read and approve submissions"}
+        {"id":applicant,"role_name":applicant,"module":title,"is_custom":true,"description":"Submit a new application without reading the queue"},
+        {"id":reviewer,"role_name":reviewer,"module":title,"is_custom":true,"description":"Read and approve submissions"}
     ]);
     let ui = json!({"title":title,"title_ar":spec.title_ar,"type":type_name,"applicant":applicant,"reviewer":reviewer,"fields":view});
     let manifest = format!(

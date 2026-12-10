@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "grants": [
+    {
+      "app": "course_enrolment",
+      "module": "Course Enrolment",
+      "role": "Course Enrolment Applicant"
+    },
+    {
+      "app": "course_enrolment",
+      "module": "Course Enrolment",
+      "role": "Course Enrolment Reviewer"
+    }
+  ]
+}
