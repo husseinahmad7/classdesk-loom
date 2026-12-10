@@ -66,6 +66,20 @@ browser's public files. The proof verifies that public signup is unavailable,
 the old demo administrator password fails, unapproved roles and duplicate
 accounts are refused, and each role can sign in independently after restart.
 
+## Reviewer CSV download
+
+Sign in as the reviewer, filter the queue if needed, and choose
+**Download filtered CSV**. It saves only matches from the current list page
+in the selected language, with the application fields and status. It does
+not export account information, other pages, or data from another app.
+A fresh reviewer-authorized API read is required; an expired session cannot
+export cached results.
+
+The file uses UTF-8 with a BOM for Arabic, standard CSV quoting, and a text
+prefix on cells that could otherwise be interpreted as formulas. When opening
+in a spreadsheet, import the columns as text to avoid its own type
+conversions. This is a local file, not an emailed report or all-records export.
+
 ## Version 1 contract
 
 - Supply one ASCII app slug, an English title, an Arabic title, and one to
@@ -84,7 +98,7 @@ accounts are refused, and each role can sign in independently after restart.
   installation of generated specs is not in this proof.
 
 This first version does not include link fields, relations, arbitrary
-workflow rules, report exports, managed provisioning for arbitrary generated
+workflow rules, bulk database exports, managed provisioning for arbitrary generated
 apps, or versioned changes to installed metadata. The managed launcher is
 verified for this Course Enrolment sample; its policy is reviewed and set by
 the local operator, not generated or enabled automatically. This remains an

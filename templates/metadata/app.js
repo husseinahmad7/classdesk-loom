@@ -1,10 +1,10 @@
 "use strict";
 const by = id => document.getElementById(id);
 const strings = {
-  en: {email:"Email",password:"Password",login:"Sign in",logout:"Sign out",submit:"Submit application",review:"Review applications",filter:"Filter results on this page",refresh:"Refresh",approve:"Approve",pending:"Pending",approved:"Approved",empty:"No matching applications.",saved:"Application received.",denied:"This account has no application desk role.",failed:"The request failed."},
-  ar: {email:"البريد الإلكتروني",password:"كلمة المرور",login:"تسجيل الدخول",logout:"تسجيل الخروج",submit:"إرسال الطلب",review:"مراجعة الطلبات",filter:"تصفية النتائج في هذه الصفحة",refresh:"تحديث",approve:"موافقة",pending:"قيد المراجعة",approved:"مقبول",empty:"لا توجد طلبات مطابقة.",saved:"تم استلام الطلب.",denied:"لا يملك هذا الحساب صلاحية استخدام لوحة الطلبات.",failed:"تعذّر تنفيذ الطلب."}
+  en: {email:"Email",password:"Password",login:"Sign in",logout:"Sign out",submit:"Submit application",review:"Review applications",state:"State",filter:"Filter results on this page",refresh:"Refresh",export:"Download filtered CSV",exported:"Downloaded the filtered results.",noExport:"No matching results to download.",approve:"Approve",pending:"Pending",approved:"Approved",empty:"No matching applications.",saved:"Application received.",denied:"This account has no application desk role.",failed:"The request failed."},
+  ar: {email:"البريد الإلكتروني",password:"كلمة المرور",login:"تسجيل الدخول",logout:"تسجيل الخروج",submit:"إرسال الطلب",review:"مراجعة الطلبات",state:"الحالة",filter:"تصفية النتائج في هذه الصفحة",refresh:"تحديث",export:"تنزيل النتائج المصفّاة (CSV)",exported:"تم تنزيل النتائج المصفّاة.",noExport:"لا توجد نتائج مطابقة لتنزيلها.",approve:"موافقة",pending:"قيد المراجعة",approved:"مقبول",empty:"لا توجد طلبات مطابقة.",saved:"تم استلام الطلب.",denied:"لا يملك هذا الحساب صلاحية استخدام لوحة الطلبات.",failed:"تعذّر تنفيذ الطلب."}
 };
-let config, actor, rows = [];
+let config, actor, rows = [], signingOut = false;
 let locale = "en";
 const t = key => strings[locale][key];
 const has = role => actor?.roles?.includes(role) === true;
@@ -22,12 +22,34 @@ function el(tag, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+function matches(rows, search, language) {
+  const query = search.trim().toLocaleLowerCase(language);
+  return rows.filter(row => config.fields.some(f =>
+    String(row[f.key] ?? "").toLocaleLowerCase(language).includes(query)
+  ));
+}
+function csvCell(value) {
+  const text = String(value ?? "");
+  // Quoting protects the CSV structure, not spreadsheet formula interpretation.
+  // Treat controls and invisible leading format marks conservatively.
+  const risky = /^[\t\r\n]|^[\p{White_Space}\p{Cc}\p{Cf}]*[=+@＝＋－＠-]/u.test(text);
+  return '"' + (risky ? "'" : "") + text.replaceAll('"', '""') + '"';
+}
+function makeCsv(records, language) {
+  const table = [
+    [...config.fields.map(f => language === "ar" ? f.label_ar : f.label), strings[language].state],
+    ...records.map(row => [
+      ...config.fields.map(f => row[f.key]),
+      strings[language][row.docstatus === 1 ? "approved" : "pending"]
+    ])
+  ];
+  return "\uFEFF" + table.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
 function renderRows() {
   const list = by("records");
   list.replaceChildren();
   if (!has(config.reviewer)) return;
-  const search = by("filter").value.trim().toLocaleLowerCase(locale);
-  for (const row of rows.filter(r => config.fields.some(f => String(r[f.key] || "").toLocaleLowerCase(locale).includes(search)))) {
+  for (const row of matches(rows, by("filter").value, locale)) {
     const item = el("li");
     for (const f of config.fields) {
       const line = el("p");
@@ -59,10 +81,38 @@ function renderLanguage() {
   renderRows();
 }
 async function refresh() {
-  if (has(config.reviewer)) {
-    rows = (await api(path())).data;
+  if (has(config.reviewer) && !signingOut) {
+    const requester = actor;
+    const fresh = (await api(path())).data;
+    if (actor !== requester || signingOut) return;
+    rows = fresh;
     renderRows();
   }
+}
+async function exportCsv() {
+  if (!has(config.reviewer) || signingOut) return;
+  const requester = actor, search = by("filter").value, language = locale;
+  // Do not reuse cached application data. Loom must authorize a fresh read.
+  let records;
+  try { records = (await api(path())).data; }
+  catch (error) {
+    if (actor === requester && !signingOut) { rows = []; renderRows(); }
+    throw error;
+  }
+  if (actor !== requester || signingOut || by("filter").value !== search || locale !== language) return;
+  rows = records;
+  renderRows();
+  const visible = matches(records, search, language);
+  if (!visible.length) { say(t("noExport")); return; }
+  const url = URL.createObjectURL(new Blob([makeCsv(visible, language)], {type:"text/csv;charset=utf-8"}));
+  const link = el("a");
+  link.href = url;
+  link.download = "applications.csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  say(t("exported"));
 }
 function resetView() {
   rows = [];
@@ -106,9 +156,12 @@ async function act(button, task) {
     });
   });
   by("logout").addEventListener("click", event => act(event.currentTarget, async () => {
-    await api("/api/auth/logout", "POST");
-    actor = null;
-    resetView();
+    signingOut = true;
+    try {
+      await api("/api/auth/logout", "POST");
+      actor = null;
+      resetView();
+    } finally { signingOut = false; }
   }));
   by("application").addEventListener("submit", event => {
     event.preventDefault();
@@ -118,6 +171,7 @@ async function act(button, task) {
       say(t("saved"));
     });
   });
+  by("export").addEventListener("click", event => act(event.currentTarget, exportCsv));
   by("refresh").addEventListener("click", event => act(event.currentTarget, refresh));
   by("filter").addEventListener("input", renderRows);
   renderLanguage();
