@@ -35,6 +35,8 @@ For an optional, tested local mode with signup disabled and a generated
 administrator password, see [Closed local auth](LOCAL-AUTH.md). This does not
 make the pinned runtime production-ready.
 
+The [metadata-driven application starter](METADATA-APPS.md) generates a bilingual application form, role-scoped reviewer queue and native approval workflow from a versioned JSON spec.
+
 ## Integrated beta proof
 
 From a fresh checkout, use a regular user with Rust 1.94.0, PostgreSQL

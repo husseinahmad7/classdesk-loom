@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Install and run the scaffolded Equipment Booking app in a disposable local cluster.
+# Install and run a generated app in a disposable local cluster.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [[ $# != 2 ]]; then
-    printf 'Usage: %s LOOM_CHECKOUT ABSOLUTE_LOOM_CLI\n' "$0" >&2
+if [[ $# -lt 2 || $# -gt 3 || ( $# == 3 && "$3" != --course-enrolment ) ]]; then
+    printf 'Usage: %s LOOM_CHECKOUT ABSOLUTE_LOOM_CLI [--course-enrolment]\n' "$0" >&2
     exit 2
 fi
 upstream="$(cd "$1" && pwd)"
 loom_cli="$2"
+sample="${3:-}"
+slug=equipment_booking
+if [[ "$sample" == --course-enrolment ]]; then slug=course_enrolment; fi
 pin=08d59c2af7a20b5c3bd80c33650f75b92a6face3
 if [[ ! -x "$loom_cli" ]] || [[ "$(git -C "$upstream" rev-parse HEAD)" != "$pin" ]]; then
     printf 'Use a built Loom CLI from the documented pinned checkout.\n' >&2
@@ -57,13 +60,17 @@ export PGPASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24)
 
 cargo build --locked --manifest-path "$root/Cargo.toml" --target-dir "$tmp/build"
 bridge="$tmp/build/debug/classdesk-loom-bridge"
-"$bridge" app new equipment_booking "$tmp/equipment"
+if [[ "$sample" == --course-enrolment ]]; then
+    "$bridge" app from-spec "$root/fixtures/course-enrolment-app.json" "$tmp/site"
+else
+    "$bridge" app new "$slug" "$tmp/site"
+fi
 export DATABASE_URL="postgresql://classdesk_demo:$PGPASSWORD@127.0.0.1:$pg_port/classdesk_demo"
 export CLASSDESK_LOCAL_DEMO=yes CLASSDESK_PORT="$loom_port"
-"$root/scripts/app-runtime.sh" install "$tmp/equipment" equipment_booking "$upstream" "$loom_cli"
+"$root/scripts/app-runtime.sh" install "$tmp/site" "$slug" "$upstream" "$loom_cli"
 base="http://127.0.0.1:$loom_port"
 start_loom() {
-    "$root/scripts/app-runtime.sh" serve "$tmp/equipment" equipment_booking "$upstream" "$loom_cli" >>"$tmp/loom.log" 2>&1 &
+    "$root/scripts/app-runtime.sh" serve "$tmp/site" "$slug" "$upstream" "$loom_cli" >>"$tmp/loom.log" 2>&1 &
     loom_pid=$!
     for _ in {1..80}; do
         if curl --noproxy '*' -fs --max-time 1 "$base/api/health" >/dev/null; then return; fi
@@ -74,11 +81,35 @@ start_loom() {
     return 1
 }
 start_loom
+if [[ "$sample" == --course-enrolment ]]; then
+    python3 "$root/tests/metadata_app_http.py" "$base" create "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
+    kill "$loom_pid"
+    wait "$loom_pid" 2>/dev/null || true
+    loom_pid=''
+    start_loom
+    python3 "$root/tests/metadata_app_http.py" "$base" restart "$tmp/test-state"
+    if [[ "${CLASSDESK_BROWSER_TEST:-}" == yes ]]; then
+        python3 "$root/tests/browser_metadata_app.py" "$base" "$tmp/test-state"
+    fi
+    exit 0
+fi
 python3 "$root/tests/smoke_app.py" "$base" create "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
 kill "$loom_pid"
 wait "$loom_pid" 2>/dev/null || true
 loom_pid=''
 start_loom
+if [[ "$sample" == --course-enrolment ]]; then
+    python3 "$root/tests/metadata_app_http.py" "$base" create "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
+    kill "$loom_pid"
+    wait "$loom_pid" 2>/dev/null || true
+    loom_pid=''
+    start_loom
+    python3 "$root/tests/metadata_app_http.py" "$base" restart "$tmp/test-state"
+    if [[ "${CLASSDESK_BROWSER_TEST:-}" == yes ]]; then
+        python3 "$root/tests/browser_metadata_app.py" "$base" "$tmp/test-state"
+    fi
+    exit 0
+fi
 python3 "$root/tests/smoke_app.py" "$base" restart "$tmp/test-state" || { tail -60 "$tmp/loom.log" >&2; exit 1; }
 if [[ "${CLASSDESK_BROWSER_TEST:-}" == yes ]]; then
     python3 "$root/tests/browser_app.py" "$base" "$tmp/test-state"

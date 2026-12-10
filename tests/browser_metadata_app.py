@@ -1,0 +1,43 @@
+"""Browser path on the actual generated app and its native Loom API."""
+import json
+import os
+from pathlib import Path
+import sys
+from playwright.sync_api import expect, sync_playwright
+
+base, path = sys.argv[1:]
+state = json.loads(Path(path).read_text())
+
+
+def login(page, role):
+    page.goto(base)
+    page.get_by_label("Email", exact=True).fill(state[role]["email"])
+    page.get_by_label("Password", exact=True).fill(state[role]["password"])
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.get_by_role("button", name="Sign out")).to_be_visible()
+
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    a, r = [browser.new_page(viewport={"width": 390, "height": 800}) for _ in range(2)]
+    login(a, "applicant")
+    a.locator("#language").select_option("ar")
+    expect(a.get_by_role("heading", name="التسجيل في الدورات")).to_be_visible()
+    assert a.locator("html").get_attribute("dir") == "rtl"
+    assert a.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(a.get_by_role("heading", name="مراجعة الطلبات")).to_be_hidden()
+    a.get_by_label("اسم الطالب").fill("نور تجربة")
+    a.get_by_label("عنوان الدورة").fill("اختبار العرض")
+    a.get_by_label("سبب التسجيل").fill("بيانات متصفح وهمية")
+    a.get_by_role("button", name="إرسال الطلب").click()
+    expect(a.get_by_role("status")).to_have_text("تم استلام الطلب.")
+    login(r, "reviewer")
+    expect(r.get_by_role("button", name="Submit application")).to_be_hidden()
+    r.get_by_label("Filter results on this page").fill("اختبار العرض")
+    row = r.get_by_role("listitem").filter(has_text="نور تجربة")
+    expect(row).to_contain_text("Pending")
+    row.get_by_role("button", name="Approve").click()
+    expect(row).to_contain_text("Approved")
+    expect(row.get_by_role("button", name="Approve")).to_be_hidden()
+    browser.close()
+    print("PASS Chromium 390px: generated Arabic form, reviewer filtering/approval, and separate roles")

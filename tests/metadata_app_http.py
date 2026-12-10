@@ -1,0 +1,91 @@
+"""Generated app proof over real Loom HTTP against fictional PostgreSQL data."""
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+from http.cookiejar import CookieJar
+from urllib.error import HTTPError
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
+
+base, phase, state_path = sys.argv[1:]
+assert urlsplit(base).hostname == "127.0.0.1"
+RESOURCE = "/api/resource/" + quote("Course Enrolment Application")
+FIELDS = {"student_name": "رامي عيّنة", "course_title": "مهارات الويب · Web", "statement": "بيانات وهمية"}
+
+
+def client():
+    return build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
+
+
+def call(session, path, status, method="GET", body=None):
+    request = Request(
+        base + path, method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        response = session.open(request, timeout=8)
+    except HTTPError as error:
+        response = error
+    with response:
+        payload = response.read().decode()
+        expected = status if isinstance(status, tuple) else (status,)
+        assert response.status in expected, (method, path, response.status, payload)
+        return json.loads(payload) if payload.startswith(("{", "[")) else payload
+
+
+def login(credentials, role):
+    session = client()
+    assert call(session, "/api/auth/login", 200, "POST", credentials)["roles"] == [role]
+    return session
+
+
+applicant_role = "Course Enrolment Applicant"
+reviewer_role = "Course Enrolment Reviewer"
+if phase == "create":
+    config = call(client(), "/config.json", 200)
+    assert [f["key"] for f in config["fields"]] == list(FIELDS)
+    call(client(), RESOURCE, (401, 403))
+    admin = client()
+    assert "Administrator" in call(admin, "/api/auth/login", 200, "POST", {"email": "Administrator", "password": "admin"})["roles"]
+
+    def account(role=None):
+        credentials = {"email": f"metadata-{secrets.token_hex(6)}@example.test", "password": secrets.token_urlsafe(24)}
+        call(client(), "/api/auth/signup", 201, "POST", credentials)
+        if role:
+            assert call(admin, "/api/resource/Role/" + quote(role), 200)["data"]["role_name"] == role
+            call(admin, "/api/resource/User/" + quote(credentials["email"]), 200, "PUT", {"roles_json": [role]})
+        return credentials
+
+    a, r, o = account(applicant_role), account(reviewer_role), account()
+    applicant, reviewer, outsider = login(a, applicant_role), login(r, reviewer_role), login(o, "All")
+    call(outsider, RESOURCE, 403)
+    call(outsider, RESOURCE, 403, "POST", FIELDS)
+    call(reviewer, RESOURCE, 403, "POST", FIELDS)
+    call(applicant, RESOURCE, 403)
+    call(applicant, RESOURCE, 400, "POST", {**FIELDS, "statement": "  "})
+    call(applicant, RESOURCE, 400, "POST", {**FIELDS, "statement": "أ" * 2001})
+    doc = call(applicant, RESOURCE, 201, "POST", {**FIELDS, "owner": "spoofed@example.test"})["data"]
+    assert doc["owner"] == a["email"], doc
+    path = RESOURCE + "/" + quote(doc["id"])
+    call(applicant, path, 403)
+    call(applicant, path + "/submit", 403, "POST")
+    call(reviewer, path, 403, "PUT", {"student_name": "Changed"})
+    public = call(reviewer, path, 200)["data"]
+    assert public["owner"] == a["email"] and public["workflow_state"] == "Pending", public
+    assert {key: public[key] for key in FIELDS} == FIELDS
+    approved = call(reviewer, path + "/submit", 200, "POST")["data"]
+    assert approved["docstatus"] == 1 and approved["workflow_state"] == "Approved", approved
+    with os.fdopen(os.open(state_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as state:
+        json.dump({"applicant": a, "reviewer": r, "id": doc["id"]}, state)
+    print("PASS versioned app metadata, server validation and owner, applicant/reviewer/outsider separation, native approval")
+elif phase == "restart":
+    state = json.loads(Path(state_path).read_text())
+    reviewer = login(state["reviewer"], reviewer_role)
+    saved = call(reviewer, RESOURCE + "/" + quote(state["id"]), 200)["data"]
+    assert saved["workflow_state"] == "Approved" and {key: saved[key] for key in FIELDS} == FIELDS
+    print("PASS generated app bilingual data and approval persisted across restart")
+else:
+    raise SystemExit("unknown phase")

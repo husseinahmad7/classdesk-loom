@@ -51,3 +51,12 @@ jobs:
           export CLASSDESK_VERIFY_OPERATOR_BROWSER=yes
           export CARGO_PROFILE_DEV_DEBUG=0
           scripts/verify_managed_auth.sh "$RUNNER_TEMP/classdesk-loom-proof"
+      - name: Verify the generated Course Enrolment app in a fresh database
+        run: |
+          export PGBIN="$RUNNER_TEMP/classdesk-pg/install/bin"
+          export CLASSDESK_BROWSER_TEST=yes
+          export CARGO_PROFILE_DEV_DEBUG=0
+          scripts/e2e_app.sh \
+            "$RUNNER_TEMP/classdesk-loom-proof/upstream" \
+            "$RUNNER_TEMP/classdesk-loom-proof/cargo-target/debug/loom_cli" \
+            --course-enrolment

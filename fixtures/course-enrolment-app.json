@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "slug": "course_enrolment",
+  "title": "Course Enrolment",
+  "title_ar": "التسجيل في الدورات",
+  "fields": [
+    {"key": "student_name", "label": "Student name", "label_ar": "اسم الطالب", "kind": "Data"},
+    {"key": "course_title", "label": "Course title", "label_ar": "عنوان الدورة", "kind": "Data"},
+    {"key": "statement", "label": "Reason for enrolling", "label_ar": "سبب التسجيل", "kind": "Text"}
+  ]
+}

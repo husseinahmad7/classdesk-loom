@@ -238,5 +238,46 @@ class BridgeTests(unittest.TestCase):
         self.reject(" " * 65_537, "exceeds 64 KiB")
 
 
+    def test_metadata_scaffold_builds_a_different_app_from_the_same_desk(self):
+        spec = json.loads((ROOT / "fixtures/course-enrolment-app.json").read_text())
+        spec.update(slug="seminar_signup", title="Seminar Signup", title_ar="التسجيل في الندوة")
+        spec["fields"] = spec["fields"][:1]
+        spec["fields"][0]["key"] = "participant"
+        with tempfile.TemporaryDirectory() as tmp:
+            source, project = Path(tmp) / "spec.json", Path(tmp) / "new"
+            source.write_text(json.dumps(spec))
+            args = [BINARY, "app", "from-spec", source, project]
+            result = subprocess.run(args, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            app = project / "apps" / "seminar_signup"
+            config = json.loads((app / "desk" / "config.json").read_text())
+            schema = json.loads((app / "doctypes" / "seminar_signup_application.json").read_text())
+            self.assertEqual(config["fields"][0]["key"], "participant")
+            self.assertEqual(config["type"], schema["name"])
+            self.assertEqual(schema["title_field"], "participant")
+            self.assertEqual(schema["permissions"], [
+                {"role": "Seminar Signup Applicant", "create": True},
+                {"role": "Seminar Signup Reviewer", "read": True, "submit": True},
+            ])
+            self.assertNotIn("Seminar Signup", (app / "desk" / "app.js").read_text())
+            refused = subprocess.run(args, capture_output=True, text=True, timeout=5)
+            self.assertEqual(refused.returncode, 2)
+            self.assertEqual(config, json.loads((app / "desk" / "config.json").read_text()))
+
+    def test_metadata_scaffold_refuses_unsupported_specs_without_writing(self):
+        case = json.loads((ROOT / "fixtures/course-enrolment-app.json").read_text())
+        for change in [{"schema_version": 2}, {"slug": "../escape"}, {"fields": case["fields"] * 2},
+                       {"fields": [{**case["fields"][0], "kind": "Link"}]},
+                       {"fields": [{**case["fields"][0], "key": "modified_by"}]},
+                       {"title": "bad\nname"}, {"permissions": []}]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                source, project = Path(tmp) / "spec.json", Path(tmp) / "new"
+                source.write_text(json.dumps({**case, **change}))
+                refused = subprocess.run([BINARY, "app", "from-spec", source, project],
+                                         capture_output=True, text=True, timeout=5)
+                self.assertEqual(refused.returncode, 2)
+                self.assertFalse(project.exists())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

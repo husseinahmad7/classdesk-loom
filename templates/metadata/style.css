@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f4f7fa; color: #112c37; font: 1rem/1.55 system-ui, sans-serif; }
+main { inline-size: min(calc(100% - 2rem), 39rem); margin: 2rem auto; background: white; border: 1px solid #bed3db; border-radius: .75rem; padding: clamp(1rem, 4vw, 2rem); }
+h1 { line-height: 1.25; }
+label { display: block; margin-block: .65rem; }
+label span { display: block; }
+input, textarea { display: block; width: 100%; min-width: 0; }
+button, input, select, textarea { font: inherit; }
+button { padding: .45rem .85rem; margin-block: .5rem; border: 1px solid #175766; border-radius: .4rem; background: #185567; color: white; }
+textarea { min-block-size: 5rem; }
+ul { padding-inline-start: 1.1rem; }
+li { padding-block: .5rem; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }

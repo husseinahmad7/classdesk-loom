@@ -1,5 +1,6 @@
 mod app;
 mod helpdesk;
+mod metadata_app;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -428,6 +429,7 @@ fn write_schema(input: &Path, output: &Path) -> Result<()> {
 const USAGE: &str = "Usage:
   classdesk-loom-bridge check INPUT.json
   classdesk-loom-bridge convert --accept-demo-mappings INPUT.json NEW_OUTPUT.json
+  classdesk-loom-bridge app from-spec INPUT.json NEW_PROJECT_DIRECTORY
   classdesk-loom-bridge app new SLUG NEW_PROJECT_DIRECTORY
   classdesk-loom-bridge app helpdesk v1|v2 NEW_PROJECT_DIRECTORY
 
@@ -446,6 +448,9 @@ fn run() -> Result<i32> {
                 version.to_str().ok_or("version is not UTF-8")?,
                 &PathBuf::from(destination),
             )?;
+        }
+        [group, command, input, destination] if group == "app" && command == "from-spec" => {
+            metadata_app::scaffold(&PathBuf::from(input), &PathBuf::from(destination))?;
         }
         [group, command, slug, destination] if group == "app" && command == "new" => {
             app::scaffold(

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Application desk</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+<main>
+  <label for="language">Language / اللغة</label>
+  <select id="language"><option value="en">English</option><option value="ar">العربية</option></select>
+  <h1 id="title" dir="auto">Application desk</h1>
+  <form id="login" hidden>
+    <label><span data-label="email">Email</span><input name="email" autocomplete="username" required dir="auto"></label>
+    <label><span data-label="password">Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+    <button data-label="login">Sign in</button>
+  </form>
+  <button id="logout" type="button" data-label="logout" hidden>Sign out</button>
+  <form id="application" hidden>
+    <div id="fields"></div>
+    <button data-label="submit">Submit application</button>
+  </form>
+  <section id="review" hidden>
+    <h2 data-label="review">Review applications</h2>
+    <label><span data-label="filter">Filter results on this page</span><input id="filter" dir="auto"></label>
+    <button id="refresh" type="button" data-label="refresh">Refresh</button>
+    <ul id="records"></ul>
+  </section>
+  <p id="notice" role="status" aria-live="polite"></p>
+</main>
+</body>
+</html>
