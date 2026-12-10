@@ -109,6 +109,40 @@ helper leaves the prior generated source outside `apps/`, but source alone
 does not restore a database. Renames, type changes, removals and upgrades
 of customized applications are not proven.
 
+## Recover both apps into a separate disposable PostgreSQL instance
+
+```bash
+CLASSDESK_ENROLMENT_RESTORE_TEST=yes scripts/e2e_enrolment_upgrade.sh \
+  "$loom_checkout" "$absolute_loom_cli"
+```
+
+The recovery gate uses PostgreSQL 17.12 on both sides. It stops Loom, writes
+a private custom-format `pg_dump` of the upgraded synthetic database, then
+makes one extra source-only application to test the snapshot boundary. It
+stops the source and initializes an independent loopback instance with a
+different cluster identity, port and database password. It restores into an
+empty database in one transaction, using `--no-owner --no-privileges` and
+`--exit-on-error`. It compares the recovered app schemas, namespaced roles,
+identity/role assignments and exact Enrolment and Booking records **before**
+allowing Loom to start on the target.
+
+Session and API-key table **data** are excluded from the archive. Normal
+managed user password verifiers remain application data and are sensitive,
+even when not plaintext. The proof uses a 0600 temporary archive and erases
+the disposable work directory at exit; it does not upload archive bytes.
+The operator still needs matching trusted app files and separate private
+administrator-verifier and managed-role policy files. The target recreates
+the required disposable PostgreSQL login rather than copying cluster-wide
+roles or grants. After boot, all four app roles authenticate and retain their
+boundaries, public signup stays closed, existing decisions and IDs survive,
+the later source-only record is absent, and both apps' new writes survive
+another restart.
+
+This proves an offline logical restore on the same PostgreSQL version with
+synthetic data. It does not cover live point-in-time recovery, major-version
+migration, encrypted off-host storage, rotation of application credentials,
+or retention and restore of real customer data.
+
 ## Specification format version 1
 
 - Supply one ASCII app slug, an English title, an Arabic title, and one to

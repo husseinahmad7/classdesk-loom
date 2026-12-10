@@ -82,6 +82,7 @@ def new_booking():
 
 guest = client()
 call(guest, "/api/auth/signup", 404, "POST", {})
+call(guest, "/api/auth/login", 401, "POST", {"email": "Administrator", "password": "admin"})
 for resource in (COURSE, BOOKING):
     call(guest, resource, (401, 403))
 a = call(guest, "/desks/course_enrolment/config.json", 200)
@@ -115,7 +116,7 @@ if phase == "v1":
              "booking": new_booking()}
     state_file.write_text(json.dumps(state), encoding="utf-8")
     print("PASS managed v1: approved and pending Enrolment decisions and an approved sibling Booking")
-elif phase in ("v2", "restart"):
+elif phase in ("v2", "restart", "after-backup", "restored-write", "restored-restart"):
     state = json.loads(state_file.read_text(encoding="utf-8"))
     assert record(booking_reviewer, BOOKING, state["booking"]["id"]) == state["booking"]
     for before in state["v1"]:
@@ -138,6 +139,32 @@ elif phase in ("v2", "restart"):
         assert record(booking_reviewer, BOOKING, state["new_booking"]["id"]) == state["new_booking"]
         for previous in state["v2"]:
             assert record(reviewer, COURSE, previous["id"]) == previous
-        print("PASS later restart retained both apps' writes and role boundaries")
+        if phase == "after-backup":
+            late = new_course({**FORM, "student_name": "مصدر لاحق · After backup"})
+            state["late"] = record(reviewer, COURSE, late["id"])
+            state_file.write_text(json.dumps(state), encoding="utf-8")
+            print("PASS recorded a source-only write after the backup")
+        elif phase in ("restored-write", "restored-restart"):
+            # The restored sequence may reuse an abandoned source ID; do not
+            # mistake the abandoned content for a legitimate new submission.
+            records = call(reviewer, COURSE, 200)["data"]
+            assert all(row["student_name"] != state["late"]["student_name"] for row in records)
+            if phase == "restored-write":
+                request = new_course({**FORM, FIELD: "بعد الاستعادة · After restore"})
+                decision = submit(reviewer, COURSE, request["id"])
+                assert decision["workflow_state"] == "Approved"
+                assert decision[FIELD] == "بعد الاستعادة · After restore"
+                state["restored_course"] = record(reviewer, COURSE, decision["id"])
+                state["restored_booking"] = new_booking()
+                state_file.write_text(json.dumps(state), encoding="utf-8")
+                print("PASS restored apps accept authorized writes; the later source-only record is absent")
+            else:
+                restored = state["restored_course"]
+                assert record(reviewer, COURSE, restored["id"]) == restored
+                restored = state["restored_booking"]
+                assert record(booking_reviewer, BOOKING, restored["id"]) == restored
+                print("PASS restored writes, saved decisions, booking records and role boundaries survived restart")
+        else:
+            print("PASS later restart retained both apps' writes and role boundaries")
 else:
     sys.exit("Unknown test phase")
