@@ -35,6 +35,25 @@ For an optional, tested local mode with signup disabled and a generated
 administrator password, see [Closed local auth](LOCAL-AUTH.md). This does not
 make the pinned runtime production-ready.
 
+## Integrated beta proof
+
+From a fresh checkout, use a regular user with Rust 1.94.0, PostgreSQL
+17.12, Python 3.12, and Playwright's Chromium installed from
+`tests/requirements-browser.txt`. Set `PGBIN` if needed. Run:
+
+~~~bash
+CLASSDESK_VERIFY_OPERATOR_BROWSER=yes CARGO_PROFILE_DEV_DEBUG=0 \
+  scripts/verify_managed_auth.sh "$(mktemp -d)/proof"
+~~~
+
+This builds the pinned Rust runtime, starts disposable PostgreSQL, and
+exercises managed roles and both generated desks before and after upgrading
+Help Desk without changing Equipment Booking. The same browser proof checks
+that after upgrade and restart, Arabic handoffs still work without network
+requests or credentials. The separately opted-in reference adapter is local,
+not an external model. This branch is a beta candidate, not a production
+deployment or a general metadata-to-app generator.
+
 ## Frappe-style importer quickstart
 
 Build with Rust 1.94. These commands require neither Frappe nor PostgreSQL.

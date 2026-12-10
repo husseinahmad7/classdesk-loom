@@ -28,6 +28,28 @@ def row(page, subject):
     return page.get_by_role("listitem").filter(has_text=subject)
 
 
+
+def upgraded_local_handoff(page):
+    """Prove default-off drafting after the real migration and again after restart."""
+    initial_count = page.get_by_role("listitem").count()
+    page.get_by_text("Draft a support handoff", exact=True).click()
+    expect(page.get_by_role("button", name="Send selected fields to AI")).to_be_hidden()
+    page.get_by_label("Subject", exact=True).fill("Synthetic after upgrade · طلب")
+    page.get_by_label("Details", exact=True).fill("Unselected fictional details")
+    page.get_by_label("Category (optional)").select_option("Billing")
+    page.get_by_label("Local draft language").select_option("ar")
+    with no_requests(page):
+        page.get_by_role("button", name="Draft locally").click()
+        draft = page.get_by_label("Handoff draft")
+        expect(draft).to_have_attribute("lang", "ar")
+        value = draft.input_value()
+        assert value.split("\n\n")[:2] == ["ملخص للدعم", "المشكلة: Synthetic after upgrade · طلب"]
+        assert "Unselected fictional details" not in value
+        assert "Billing" not in value
+        expect(page.get_by_role("status").filter(has_text="No network request")).to_be_visible()
+    assert page.get_by_role("listitem").count() == initial_count
+
+
 def handoff(page):
     """Use the actual desk and auth; intercept only the test provider adapter."""
     provider_url = "**/api/classdesk/handoff/v1"
@@ -181,7 +203,7 @@ def no_requests(page):
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
-    requester, second, clerk, reviewer = [browser.new_page(viewport={"width": 360, "height": 800}) for _ in range(4)]
+    requester, second, clerk, reviewer = [browser.new_page(viewport={"width": 390, "height": 800}) for _ in range(4)]
     login(requester, help_desk, "a")
     login(second, help_desk, "b")
     login(clerk, booking, "clerk")
@@ -226,5 +248,8 @@ with sync_playwright() as playwright:
     if phase == "v1":
         handoff(second)
         print("PASS Chromium: selected-field handoff, local no-network, mock adapter, fallback, no ticket mutation")
+    else:
+        upgraded_local_handoff(second)
+        print(f"PASS Chromium: no-key Arabic handoff remained available ({phase})")
     browser.close()
-    print(f"PASS Chromium 360px: both desks, distinct role journeys, app isolation ({phase})")
+    print(f"PASS Chromium 390px: both desks, distinct role journeys, app isolation ({phase})")
