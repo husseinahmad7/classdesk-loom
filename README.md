@@ -4,6 +4,8 @@ A Rust app starter for building metadata-driven business apps on Loom and Postgr
 
 [Project page](https://husseinahmad7.github.io/classdesk-loom/) · [Verification](VERIFIED.md) · [Release notes](CHANGELOG.md) · [ClassDesk Cot](https://husseinahmad7.github.io/classdesk-cot/)
 
+**New here?** [Run the two-desk preview from a fresh checkout](QUICKSTART.md).
+
 ## Build a native Loom app
 
 ```sh
