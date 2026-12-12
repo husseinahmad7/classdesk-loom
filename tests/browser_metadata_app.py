@@ -5,11 +5,16 @@ import json
 import os
 from pathlib import Path
 import sys
+from urllib.parse import quote
 from playwright.sync_api import expect, sync_playwright
 
-base, path = sys.argv[1:]
+base, path, title = sys.argv[1:]
 state = json.loads(Path(path).read_text())
-RESOURCE = "/api/resource/Course%20Enrolment%20Application"
+RESOURCE = "/api/resource/" + quote(title + " Application")
+heading, labels = {
+    "Course Enrolment": ("التسجيل في الدورات", ["اسم الطالب", "عنوان الدورة", "سبب التسجيل"]),
+    "Library Card": ("بطاقة المكتبة", ["اسم القارئ", "فرع المكتبة", "احتياجات القراءة"]),
+}[title]
 STATEMENT = '=1+1, "اختبار"\nسطر ثانٍ'
 
 
@@ -36,16 +41,16 @@ with sync_playwright() as playwright:
     assert a.request.get(base + RESOURCE).status in (401, 403)
     login(a, "applicant")
     a.locator("#language").select_option("ar")
-    expect(a.get_by_role("heading", name="التسجيل في الدورات")).to_be_visible()
+    expect(a.get_by_role("heading", name=heading)).to_be_visible()
     assert a.locator("html").get_attribute("dir") == "rtl"
     assert a.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(a.get_by_role("heading", name="مراجعة الطلبات")).to_be_hidden()
     expect(a.locator("#export")).to_be_hidden()
     a.locator("#export").evaluate("button => button.click()")
     assert a.request.get(base + RESOURCE).status == 403
-    a.get_by_label("اسم الطالب").fill("نور تجربة")
-    a.get_by_label("عنوان الدورة").fill("اختبار العرض")
-    a.get_by_label("سبب التسجيل").fill(STATEMENT)
+    a.get_by_label(labels[0]).fill("نور تجربة")
+    a.get_by_label(labels[1]).fill("اختبار العرض")
+    a.get_by_label(labels[2]).fill(STATEMENT)
     a.get_by_role("button", name="إرسال الطلب").click()
     expect(a.get_by_role("status")).to_have_text("تم استلام الطلب.")
     login(r, "reviewer")
@@ -64,7 +69,7 @@ with sync_playwright() as playwright:
     wire = download.path().read_bytes()
     assert wire.startswith(b"\xef\xbb\xbf") and wire.endswith(b"\r\n")
     assert list(csv.reader(io.StringIO(wire.decode("utf-8-sig"), newline=""))) == [
-        ["اسم الطالب", "عنوان الدورة", "سبب التسجيل", "الحالة"],
+        [*labels, "الحالة"],
         ["نور تجربة", "اختبار العرض", "'" + STATEMENT, "مقبول"],
     ]
     r.get_by_label("تصفية النتائج في هذه الصفحة").fill("لا تطابق هذه العبارة أي نتيجة")

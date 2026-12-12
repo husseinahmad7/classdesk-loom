@@ -8,10 +8,17 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
-base, phase, state_path, *args = sys.argv[1:]
+base, phase, state_path, title, *args = sys.argv[1:]
 assert urlsplit(base).hostname == "127.0.0.1"
-RESOURCE = "/api/resource/" + quote("Course Enrolment Application")
-FIELDS = {"student_name": "رامي عيّنة", "course_title": "مهارات الويب · Web", "statement": "بيانات وهمية"}
+RESOURCE = "/api/resource/" + quote(title + " Application")
+FIELDS = {
+    "Course Enrolment": {"student_name": "رامي عيّنة", "course_title": "مهارات الويب · Web",
+                         "statement": "بيانات وهمية"},
+    "Library Card": {"reader_name": "ليلى عيّنة", "branch_name": "فرع المدينة · Central",
+                     "reading_needs": "بيانات تجريبية"},
+}[title]
+FIRST_FIELD = next(iter(FIELDS))
+LONG_FIELD = next(reversed(FIELDS))
 
 
 def client():
@@ -41,8 +48,8 @@ def login(credentials, role):
     return session
 
 
-applicant_role = "Course Enrolment Applicant"
-reviewer_role = "Course Enrolment Reviewer"
+applicant_role = title + " Applicant"
+reviewer_role = title + " Reviewer"
 if phase == "create":
     config = call(client(), "/config.json", 200)
     assert [f["key"] for f in config["fields"]] == list(FIELDS)
@@ -59,14 +66,14 @@ if phase == "create":
     applicant, reviewer = login(a, applicant_role), login(r, reviewer_role)
     call(reviewer, RESOURCE, 403, "POST", FIELDS)
     call(applicant, RESOURCE, 403)
-    call(applicant, RESOURCE, 400, "POST", {**FIELDS, "statement": "  "})
-    call(applicant, RESOURCE, 400, "POST", {**FIELDS, "statement": "أ" * 2001})
+    call(applicant, RESOURCE, 400, "POST", {**FIELDS, LONG_FIELD: "  "})
+    call(applicant, RESOURCE, 400, "POST", {**FIELDS, LONG_FIELD: "أ" * 2001})
     doc = call(applicant, RESOURCE, 201, "POST", {**FIELDS, "owner": "spoofed@example.test"})["data"]
     assert doc["owner"] == a["email"], doc
     path = RESOURCE + "/" + quote(doc["id"])
     call(applicant, path, 403)
     call(applicant, path + "/submit", 403, "POST")
-    call(reviewer, path, 403, "PUT", {"student_name": "Changed"})
+    call(reviewer, path, 403, "PUT", {FIRST_FIELD: "Changed"})
     public = call(reviewer, path, 200)["data"]
     assert public["owner"] == a["email"] and public["workflow_state"] == "Pending", public
     assert {key: public[key] for key in FIELDS} == FIELDS

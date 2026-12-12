@@ -26,5 +26,6 @@ export CLASSDESK_ENROLMENT_RESTORE_TEST=yes CLASSDESK_ENROLMENT_RECEIPT_TEST=yes
 upstream="$1/upstream"
 loom_cli="$1/cargo-target/debug/loom_cli"
 "$root/scripts/e2e_app.sh" "$upstream" "$loom_cli" --course-enrolment
+"$root/scripts/e2e_app.sh" "$upstream" "$loom_cli" --library-card
 "$root/scripts/e2e_enrolment_upgrade.sh" "$upstream" "$loom_cli"
 echo "PASS ClassDesk Loom preview: Booking, Enrolment, isolated upgrade and recovery"

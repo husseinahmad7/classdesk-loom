@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "slug": "library_card",
+  "title": "Library Card",
+  "title_ar": "بطاقة المكتبة",
+  "fields": [
+    {"key": "reader_name", "label": "Reader name", "label_ar": "اسم القارئ", "kind": "Data"},
+    {"key": "branch_name", "label": "Library branch", "label_ar": "فرع المكتبة", "kind": "Data"},
+    {"key": "reading_needs", "label": "Reading needs", "label_ar": "احتياجات القراءة", "kind": "Text"}
+  ]
+}

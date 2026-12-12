@@ -33,7 +33,11 @@ with tempfile.TemporaryDirectory(prefix=".enrolment-upgrade-", dir=project) as w
         subprocess.run([bridge, "app", "from-spec", fixture / spec, work / version], check=True)
     v1, v2 = (work / version / app for version in ("v1", "v2"))
     old, new = read_app(v1), read_app(v2)
-    if (project / "apps").is_symlink() or read_app(active) != old:
+    if (project / "apps").is_symlink():
+        sys.exit("Course Enrolment source isn't the unchanged generated v1; no source changed.")
+    # Prior preview checkouts generated the exact same v1 files without this marker.
+    legacy_old = {key: value for key, value in old.items() if key != ".classdesk-managed-metadata"}
+    if read_app(active) not in (old, legacy_old):
         sys.exit("Course Enrolment source isn't the unchanged generated v1; no source changed.")
     if old.keys() != new.keys() or {name for name in old if old[name] != new[name]} != expected:
         sys.exit("Unexpected generated source changes; no source changed.")

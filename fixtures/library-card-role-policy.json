@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "grants": [
+    {"app": "library_card", "module": "Library Card", "role": "Library Card Applicant"},
+    {"app": "library_card", "module": "Library Card", "role": "Library Card Reviewer"}
+  ]
+}

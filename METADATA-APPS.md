@@ -66,6 +66,35 @@ browser's public files. The proof verifies that public signup is unavailable,
 the old demo administrator password fails, unapproved roles and duplicate
 accounts are refused, and each role can sign in independently after restart.
 
+## Create a different app without editing the framework
+
+Library Card is a separate fictional desk: a reader requests a card at a
+branch, then a librarian can review and approve it. It uses its own app slug,
+fields and roles rather than a copy of the Course Enrolment desk. Generate it
+from its JSON specification:
+
+```bash
+target/debug/classdesk-loom-bridge app from-spec fixtures/library-card-app.json ./library-project
+```
+
+Follow the same managed operator setup above, substituting `library_card`,
+the [Library Card policy](fixtures/library-card-role-policy.json) and its
+`Library Card Applicant` and `Library Card Reviewer` roles. The role policy
+is private operator input, not generated or enabled by the scaffold. Newly
+generated metadata apps contain a marker so the operator wrapper refuses to
+install or serve them with public signup.
+
+Run the repeatable test against the same pinned managed runtime:
+
+```bash
+CLASSDESK_BROWSER_TEST=yes scripts/e2e_app.sh \
+  "$loom_checkout" "$absolute_loom_cli" --library-card
+```
+
+This example exercises fictional records, Arabic labels, permission boundaries,
+reviewer approval and data persistence in its own disposable database. It is
+not a public library service or proof of arbitrary multi-app composition.
+
 ## Reviewer CSV download
 
 Sign in as the reviewer, filter the queue if needed, and choose
@@ -163,8 +192,7 @@ or retention and restore of real customer data.
   installation of generated specs is not in this proof.
 
 This first version does not include link fields, relations, arbitrary
-workflow rules, bulk database exports, managed provisioning for arbitrary generated
-apps, or general migrations of arbitrary metadata. The managed launcher is
-verified for this Course Enrolment sample; its policy is reviewed and set by
-the local operator, not generated or enabled automatically. This remains an
+workflow rules, bulk database exports, general migrations of arbitrary metadata or automatic managed role provisioning.
+The managed wrapper is exercised for Course Enrolment and Library Card. The
+local operator reviews and provides the explicit role policy. This remains an
 isolated local proof, not a customer account service. No hosted app is created.

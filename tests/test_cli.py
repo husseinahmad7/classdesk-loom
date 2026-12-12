@@ -250,6 +250,7 @@ class BridgeTests(unittest.TestCase):
             result = subprocess.run(args, capture_output=True, text=True, timeout=5)
             self.assertEqual(result.returncode, 0, result.stderr)
             app = project / "apps" / "seminar_signup"
+            self.assertEqual((app / ".classdesk-managed-metadata").read_text(), "1\n")
             config = json.loads((app / "desk" / "config.json").read_text())
             schema = json.loads((app / "doctypes" / "seminar_signup_application.json").read_text())
             self.assertEqual(config["fields"][0]["key"], "participant")

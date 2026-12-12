@@ -183,6 +183,7 @@ pub fn scaffold(input: &Path, project: &Path) -> Result<()> {
             )
         };
         fs::write(app.join("loom_app.toml"), manifest)?;
+        fs::write(app.join(".classdesk-managed-metadata"), "1\n")?;
         write_json(&format!("doctypes/{stem}.json"), &doc)?;
         fs::write(app.join(format!("doctypes/{stem}.rhai")), hook)?;
         write_json("fixtures/role.json", &roles)?;

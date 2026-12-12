@@ -15,18 +15,32 @@ pin=08d59c2af7a20b5c3bd80c33650f75b92a6face3
     echo "Set CLASSDESK_LOCAL_DEMO=yes and provide a disposable loopback classdesk_demo or classdesk_demo_fresh PostgreSQL URL via DATABASE_URL." >&2
     exit 2
 }
-if [[ "$slug" == course_enrolment && "${CLASSDESK_LOCAL_AUTH:-}" != managed ]]; then
-    echo "Course Enrolment requires managed local auth; public signup is not supported." >&2
-    exit 2
+# The scaffold marker identifies a version-1 metadata desk. Treat an unexpected
+# symlink as present too; failure to resolve it must not weaken the auth gate.
+metadata_desk() {
+    local config="$project/apps/$1/.classdesk-managed-metadata"
+    [[ -e "$config" || -L "$config" ]]
+}
+# Loom loads all installed app APIs from apps/, not only the displayed desk.
+# An operator cannot select a different homepage to open a metadata site.
+if [[ "${CLASSDESK_LOCAL_AUTH:-}" != managed ]]; then
+    for app in "$project"/apps/*; do
+        [[ -d "$app" ]] || continue
+        desk="${app##*/}"
+        if [[ "$desk" == course_enrolment ]] || metadata_desk "$desk"; then
+            echo "Metadata desks require managed local auth; public signup is not supported." >&2
+            exit 2
+        fi
+    done
 fi
 case "${CLASSDESK_LOCAL_AUTH:-}" in
     '') ;;
     closed|managed)
         if [[ "$CLASSDESK_LOCAL_AUTH" == managed ]]; then
-            [[ "$slug" == classdesk_helpdesk || "$slug" == course_enrolment ]] &&
+            { [[ "$slug" == classdesk_helpdesk || "$slug" == course_enrolment ]] || metadata_desk "$slug"; } &&
                 git -C "$upstream" apply --reverse --check "$root/runtime-patches/managed-local-auth.patch" 2>/dev/null &&
                 "$cli" local-account rotate-password --help >/dev/null || {
-                    echo "Managed auth needs the documented patched managed runtime for Help Desk or Course Enrolment." >&2; exit 2;
+                    echo "Managed auth needs the documented patched managed runtime for Help Desk or a metadata desk." >&2; exit 2;
                 }
         else
             auth_patch="$root/runtime-patches/closed-local-auth.patch"
