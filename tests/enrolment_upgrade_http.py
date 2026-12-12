@@ -92,7 +92,7 @@ a = call(guest, "/desks/course_enrolment/config.json", 200)
 b = call(guest, "/desks/equipment_booking/config.json", 200)
 assert b["title"] == "Equipment Booking"
 optional = [item for item in a["fields"] if item["key"] == FIELD]
-if phase == "v1":
+if phase in ("v1", "sample-reopen"):
     assert optional == []
 else:
     assert len(optional) == 1 and optional[0]["required"] is False
@@ -119,6 +119,14 @@ if phase == "v1":
              "booking": new_booking()}
     state_file.write_text(json.dumps(state), encoding="utf-8")
     print("PASS managed v1: approved and pending Enrolment decisions and an approved sibling Booking")
+elif phase == "sample-reopen":
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    assert record(booking_reviewer, BOOKING, state["booking"]["id"]) == state["booking"]
+    for row in state["v1"]:
+        assert record(reviewer, COURSE, row["id"]) == row
+    assert state["v1"][0]["student_name"] == FORM["student_name"]
+    assert state["v1"][0]["workflow_state"] == "Approved"
+    print("PASS reopened original Arabic records, decisions and managed role boundaries")
 elif phase in ("v2", "restart", "after-backup", "restored-write", "restored-restart"):
     state = json.loads(state_file.read_text(encoding="utf-8"))
     assert record(booking_reviewer, BOOKING, state["booking"]["id"]) == state["booking"]

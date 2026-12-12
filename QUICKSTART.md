@@ -35,11 +35,37 @@ The command in GitHub Actions is the same. It builds the pinned and patched Loom
 
 Look for **PASS ClassDesk Loom preview**. The check shuts down its services and removes temporary databases and credentials; it does not leave a web URL running. When finished, deactivate the venv and remove the known temporary directory created above if you no longer need the build artifacts.
 
-## 3. If you want to open a desk yourself
+## 3. Try with sample data (persistent, loopback only)
 
-Use the executable just built at `$work/loom-proof/cargo-target/debug/loom_cli` and upstream checkout at `$work/loom-proof/upstream`. Follow [the managed profile](MANAGED-AUTH.md#what-is-managed) with a new disposable PostgreSQL database confined to loopback; the proof database was removed. The private administrator verifier and the reviewed role policy are separate files outside the served app. Create synthetic accounts with `loom_cli local-account add-app` after installing the roles; do not turn on public signup. See [the Course Enrolment operator commands](METADATA-APPS.md#set-up-local-demo-accounts-without-public-signup), [multi-desk role setup](MANAGED-AUTH.md), and [Equipment Booking](APP-DEVELOPMENT.md).
+The build verification above deliberately destroys its test database. To **open the two example desks**, reuse its pinned runtime with a **separate** named sample workspace:
 
-To try the workflows manually, sign into different browser sessions as the applicant and reviewer, submit a fictional application, then approve it and download the filtered CSV as reviewer. For Booking, submit as clerk and switch to the booking reviewer to decide it. The automated check exercises both together; the linked manual procedures are for a synthetic local site, not real school records.
+```bash
+mkdir -p "$HOME/.local/share"
+scripts/try_sample.sh "$HOME/.local/share/classdesk-loom-sample" \
+  "$work/loom-proof/upstream" "$work/loom-proof/cargo-target/debug/loom_cli"
+```
+
+The first invocation builds the converter, creates its own local PostgreSQL cluster,
+installs both desks and provisions four fictional accounts with random passwords.
+Open the two printed URLs. Each account is `<label>@example.test` with its corresponding
+`<label>.password` file in the printed private logins directory. Use **applicant** to
+submit a fictional course application and **reviewer** in a separate browser session
+to approve it or download the filtered CSV. Use **clerk** and **book-reviewer** for
+the analogous Equipment Booking workflow. Signup is closed.
+
+Press Ctrl+C to stop the server and its PostgreSQL instance; run the **same**
+command to reopen the same records, decisions and accounts. Use
+`CLASSDESK_SAMPLE_PORT=8801` before the command if local port 8800 is occupied.
+Keep the original pinned checkout and binary; do not remove `$work` while the
+sample still uses that runtime. Choose a new path if first-time initialization
+was interrupted; the launcher never repairs or overwrites an unrecognized workspace.
+This self-contained sample uses private files and loopback; do not add real records
+or expose either service over a network.
+
+For the focused launch/reopen regression, run
+`python3 tests/sample_launcher.py "$work/loom-proof/upstream" "$work/loom-proof/cargo-target/debug/loom_cli"`.
+It uses independent scratch and checks both URLs, closed signup, role separation
+and Arabic submissions surviving a full stop/reopen.
 
 ## Optional background receipt proof
 
